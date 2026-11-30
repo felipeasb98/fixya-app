@@ -690,11 +690,12 @@ async function cargarCuentas() {
       <div class="card-item">
         <div class="top">
           <div class="title">${c.nombre} ${c.esAdmin ? '<span class="pill pill-blue">Admin</span>' : '<span class="pill pill-muted">Agente</span>'}</div>
-          ${c.activo ? '<span class="pill pill-green">Activa</span>' : '<span class="pill pill-red">Inactiva</span>'}
+          ${c.bloqueadoAt ? '<span class="pill pill-red">Bloqueada</span>' : (c.activo ? '<span class="pill pill-green">Activa</span>' : '<span class="pill pill-red">Inactiva</span>')}
         </div>
-        <div class="meta">${c.email} · desde ${fmtFecha(c.createdAt)}</div>
+        <div class="meta">${c.email} · desde ${fmtFecha(c.createdAt)}${c.bloqueadoAt ? ` · bloqueada el ${fmtFecha(c.bloqueadoAt)} por intentos fallidos` : ''}</div>
         ${c.id !== propiaId ? `
           <div class="actions">
+            ${c.bloqueadoAt ? `<button class="btn-accent-sm" onclick="desbloquearCuenta('${c.id}')">Desbloquear</button>` : ''}
             <button class="btn-ghost" onclick="toggleCuenta('${c.id}','activo',${!c.activo})">${c.activo ? 'Desactivar' : 'Activar'}</button>
             <button class="btn-ghost" onclick="toggleCuenta('${c.id}','esAdmin',${!c.esAdmin})">${c.esAdmin ? 'Quitar admin' : 'Hacer admin'}</button>
           </div>` : '<div class="meta" style="margin-top:8px;font-style:italic;">Esta es tu cuenta</div>'}
@@ -702,6 +703,15 @@ async function cargarCuentas() {
     `).join('');
   } catch (e) {
     el.innerHTML = `<div class="empty-msg">Error al cargar: ${e.message}</div>`;
+  }
+}
+
+async function desbloquearCuenta(id) {
+  try {
+    await apiFetch(`/soporte/cuentas/${id}/desbloquear`, { method: 'PATCH' });
+    cargarCuentas();
+  } catch (e) {
+    alert('Error: ' + e.message);
   }
 }
 

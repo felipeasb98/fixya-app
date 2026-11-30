@@ -2600,7 +2600,9 @@ function restaurarFotosSolicitud() {
 }
 
 // ── HISTORIA DE NAVEGACIÓN ────────────────────────────────────────────────────
-const history = ['s0'];
+// No llamar esta variable `history`: taparía al window.history del navegador, y
+// Chrome en iPhone inyecta código que usa `history` a secas (rompía replaceState).
+const pilaPantallas = ['s0'];
 
 function go(id) {
   const fullId = id.startsWith('s-') || id === 's0' ? id : 's-' + id;
@@ -2608,7 +2610,7 @@ function go(id) {
   const el = document.getElementById(fullId);
   if (el) {
     el.classList.add('active');
-    history.push(fullId);
+    pilaPantallas.push(fullId);
     window.scrollTo(0, 0);
   }
   // Timers
@@ -2623,9 +2625,9 @@ function go(id) {
 }
 
 function back() {
-  if (history.length > 1) {
-    history.pop();
-    const prev = history[history.length - 1];
+  if (pilaPantallas.length > 1) {
+    pilaPantallas.pop();
+    const prev = pilaPantallas[pilaPantallas.length - 1];
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     const el = document.getElementById(prev);
     if (el) { el.classList.add('active'); window.scrollTo(0, 0); }
@@ -4050,8 +4052,8 @@ function detectarResetPassword() {
     const rol = params.get('rol');
     if (token && ['usuario', 'tecnico'].includes(rol)) {
       _resetPendiente = { token, rol };
-      // window.history explícito: app.html tiene su propia const global `history` (pila de navegación)
-      window.history.replaceState(null, '', window.location.pathname);
+      // Sacar el token de la barra de direcciones. Es secundario: si falla, el formulario igual se muestra.
+      try { window.history.replaceState(null, '', window.location.pathname); } catch (_) {}
     }
     if (!_resetPendiente || document.getElementById('reset-modal-overlay')) return;
 

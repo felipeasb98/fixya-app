@@ -3909,8 +3909,6 @@ window.addEventListener('DOMContentLoaded', () => {
   actualizarUIConPerfil();
   // Procesar retorno de Flow si hay ?pago= en la URL
   if (typeof detectarRetornoPago === 'function') detectarRetornoPago();
-  // Enlace de "crear nueva contraseña" que llega por email (?reset=...&rol=...)
-  if (typeof detectarResetPassword === 'function') detectarResetPassword();
 });
 
 function actualizarUIConPerfil() {
@@ -4043,24 +4041,41 @@ async function submitOlvidePassword(rol) {
 
 let _resetPendiente = null;
 
+// Idempotente: puede llamarse varias veces durante la carga. Si el formulario
+// ya está visible no hace nada; si algo lo eliminó después, lo vuelve a mostrar.
 function detectarResetPassword() {
-  const params = new URLSearchParams(window.location.search);
-  const token = params.get('reset');
-  const rol = params.get('rol');
-  if (!token || !['usuario', 'tecnico'].includes(rol)) return;
-  _resetPendiente = { token, rol };
-  // window.history explícito: app.html tiene su propia const global `history` (pila de navegación)
-  window.history.replaceState(null, '', window.location.pathname);
-  _overlayAuth('reset-modal-overlay', `
-    <div style="font-size:18px;font-weight:800;margin-bottom:4px;">Crear nueva contraseña</div>
-    <div style="font-size:12px;color:var(--muted);margin-bottom:18px;">Mínimo 8 caracteres.</div>
-    <input id="rp-pass" type="password" class="inp" placeholder="Nueva contraseña" style="margin-bottom:10px;">
-    <input id="rp-pass2" type="password" class="inp" placeholder="Repite la contraseña" style="margin-bottom:16px;">
-    <button id="rp-btn" class="btn btn-g" onclick="submitResetPassword()">Guardar contraseña →</button>
-    <button class="btn btn-ghost" style="margin-top:8px;" onclick="_resetPendiente=null;document.getElementById('reset-modal-overlay').remove()">Cancelar</button>
-  `);
-  setTimeout(() => document.getElementById('rp-pass')?.focus(), 100);
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('reset');
+    const rol = params.get('rol');
+    if (token && ['usuario', 'tecnico'].includes(rol)) {
+      _resetPendiente = { token, rol };
+      // window.history explícito: app.html tiene su propia const global `history` (pila de navegación)
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+    if (!_resetPendiente || document.getElementById('reset-modal-overlay')) return;
+
+    _overlayAuth('reset-modal-overlay', `
+      <div style="font-size:18px;font-weight:800;margin-bottom:4px;">Crear nueva contraseña</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:18px;">Mínimo 8 caracteres.</div>
+      <input id="rp-pass" type="password" class="inp" placeholder="Nueva contraseña" style="margin-bottom:10px;">
+      <input id="rp-pass2" type="password" class="inp" placeholder="Repite la contraseña" style="margin-bottom:16px;">
+      <button id="rp-btn" class="btn btn-g" onclick="submitResetPassword()">Guardar contraseña →</button>
+      <button class="btn btn-ghost" style="margin-top:8px;" onclick="_resetPendiente=null;document.getElementById('reset-modal-overlay').remove()">Cancelar</button>
+    `);
+  } catch (e) {
+    showError('No se pudo abrir el formulario de contraseña: ' + (e && e.message ? e.message : e));
+  }
 }
+
+// Se ejecuta en varios momentos de la carga (no solo en el DOMContentLoaded
+// compartido): en iPhone el formulario no aparecía al abrir el enlace del email.
+(function () {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', detectarResetPassword);
+  else detectarResetPassword();
+  window.addEventListener('load', () => setTimeout(detectarResetPassword, 300));
+  window.addEventListener('pageshow', detectarResetPassword);
+})();
 
 async function submitResetPassword() {
   if (!_resetPendiente) return;

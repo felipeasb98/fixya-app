@@ -745,6 +745,14 @@ textarea.inp{resize:none;}
     <div class="card2" style="padding:11px;text-align:center;border-radius:11px;"><div style="font-family:'JetBrains Mono';font-size:16px;font-weight:800;color:var(--accent2);" id="tec-stat-semana">—</div><div style="font-size:10px;color:var(--muted);margin-top:2px;">Esta semana</div></div>
     <div class="card2" style="padding:11px;text-align:center;border-radius:11px;"><div style="font-family:'JetBrains Mono';font-size:20px;font-weight:800;color:var(--purple);" id="tec-stat-pendientes">—</div><div style="font-size:10px;color:var(--muted);margin-top:2px;">Pendientes</div></div>
   </div>
+  <!-- Mis trabajos asignados (agendados / por iniciar / en curso) — se puebla dinámicamente -->
+  <div id="tec-mis-trabajos" style="display:none;margin-bottom:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <div style="font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.5px;">📋 Mis trabajos</div>
+      <div id="tec-mis-trabajos-count" style="font-size:11px;color:var(--muted);"></div>
+    </div>
+    <div id="tec-mis-trabajos-lista"></div>
+  </div>
   <!-- Lista de trabajos disponibles — se puebla dinámicamente -->
   <div id="tec-trabajos-disponibles" style="display:none;margin-bottom:12px;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -2622,6 +2630,7 @@ function go(id) {
   if (fullId === 's-tec-mod-tarifa') setTimeout(() => { if (typeof poblarTecModTarifa === 'function') poblarTecModTarifa(); }, 50);
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarStatsTecnico === 'function') cargarStatsTecnico(); }, 50);
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarTrabajosDisponibles === 'function') cargarTrabajosDisponibles(); }, 50);
+  if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarMisTrabajos === 'function') cargarMisTrabajos(); }, 50);
   if (fullId === 's-tec-pagos') setTimeout(() => { if (typeof cargarMisPagos === 'function') cargarMisPagos(); }, 50);
 }
 
@@ -3865,12 +3874,13 @@ window.addEventListener('DOMContentLoaded', () => {
               return;
             }
             // Si está en camino o en trabajo, ir a la pantalla correcta
+            // (EN_TRABAJO se fija al subir la foto de materiales → tec-en-trabajo)
             if (data.estado === 'EN_CAMINO') { go('tec-en-camino'); return; }
-            if (data.estado === 'EN_TRABAJO') { go('tec-mat-verificar'); return; }
-            // Si pendiente, mostrar en lista de disponibles
-            if (['PENDIENTE','CON_POSTULANTES'].includes(data.estado)) {
-              agregarTrabajoDisponible({ ...solTec, solicitudId: solTec.id, trabajo: data.trabajo, urgencia: data.urgencia });
-            }
+            if (data.estado === 'EN_TRABAJO') { go('tec-en-trabajo'); return; }
+            // Para el técnico fx_solicitud_activa es solo el trabajo que está
+            // ejecutando. Si aún no lo inicia (abierto o asignado), no es
+            // "activo": ya aparece en "disponibles" o en "Mis trabajos".
+            if (data.estado !== 'ESPERANDO_CONF') localStorage.removeItem('fx_solicitud_activa');
           } catch {
             localStorage.removeItem('fx_solicitud_activa');
           }
@@ -4612,8 +4622,9 @@ function renderizarTrabajosDisponibles() {
 
   lista.innerHTML = items.map(d => {
     const neto = montoNetoTecnico(d.totalEstimado || d.moBase || 0);
-    const urgLabel = d.urgencia === 'emergencia' ? '🔴 Emergencia' : '🟢 Normal';
-    const urgClass = d.urgencia === 'emergencia' ? 'tag tr' : 'tag tg';
+    const mod = etiquetaModalidad(d);
+    const urgLabel = mod.txt;
+    const urgClass = mod.cls;
     return '<div class="hl-a hl" style="margin-bottom:8px;cursor:pointer;" onclick="verTrabajoDisponible(\'' + d.solicitudId + '\')">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
       '<div style="font-size:13px;font-weight:700;">' + (d.trabajo || 'Trabajo disponible') + '</div>' +
@@ -4655,16 +4666,43 @@ async function cargarTrabajosDisponibles() {
       distanciaKm: s.distanciaKm,
       descripcion: s.descripcion || '',
       fotosProblema: s.fotosProblema || [],
+      agendado: s.agendado,
+      fechaAgendada: s.fechaAgendada,
+      bloqueHorario: s.bloqueHorario,
     };
   });
   renderizarTrabajosDisponibles();
 }
 
+// Etiqueta de modalidad para listas y alerta: agendado (con fecha y bloque
+// si el backend los tiene), emergencia o normal.
+function etiquetaModalidad(d) {
+  if (d && d.agendado) {
+    let txt = '📅 Agendado';
+    if (d.fechaAgendada) {
+      const f = new Date(d.fechaAgendada);
+      if (!isNaN(f)) txt += ' · ' + f.toLocaleDateString('es-CL', { weekday: 'short', day: 'numeric', month: 'short' });
+    }
+    if (d.bloqueHorario) txt += ' · ' + d.bloqueHorario;
+    return { txt, cls: 'tag tb' };
+  }
+  if (d && d.urgencia === 'emergencia') return { txt: '🔴 Emergencia', cls: 'tag tr' };
+  return { txt: '🟢 Normal', cls: 'tag tg' };
+}
+
+// El trabajo que el técnico está MIRANDO (alerta / lista de disponibles) se
+// guarda en fx_tec_viendo, separado de fx_solicitud_activa, que es solo el
+// trabajo que está EJECUTANDO. Así un aviso nuevo o mirar otro trabajo nunca
+// pisa el trabajo en curso.
+function getTecViendo() {
+  try { return JSON.parse(localStorage.getItem('fx_tec_viendo') || '{}'); }
+  catch { return {}; }
+}
+
 function verTrabajoDisponible(solicitudId) {
   const data = _trabajosDisponibles[solicitudId];
   if (!data) return;
-  // Guardar como solicitud activa del técnico
-  localStorage.setItem('fx_solicitud_activa', JSON.stringify({
+  localStorage.setItem('fx_tec_viendo', JSON.stringify({
     id: solicitudId,
     trabajo: data.trabajo || '',
     total: data.totalEstimado || 0,
@@ -4684,7 +4722,7 @@ function verTrabajoDisponible(solicitudId) {
 
 // ── Técnico rechaza trabajo → quitarlo de la lista ───────────
 function tecnicoRechazarTrabajo() {
-  const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+  const sol = getTecViendo();
   if (sol.id) {
     quitarTrabajoDisponible(sol.id);
     // Recordar el rechazo para que no reaparezca al recargar la lista
@@ -4694,9 +4732,102 @@ function tecnicoRechazarTrabajo() {
       localStorage.setItem('fx_tec_rechazados', JSON.stringify(rech.slice(-50)));
     } catch {}
   }
-  localStorage.removeItem('fx_solicitud_activa');
+  localStorage.removeItem('fx_tec_viendo');
   if (typeof stopTimer === 'function') stopTimer('tmr-tec', '—');
   go('tec-home');
+}
+
+// ── Mis trabajos (técnico): agendados, por iniciar y en curso ─
+let _misTrabajos = [];
+const ESTADOS_EN_CURSO_TEC = ['EN_CAMINO', 'EN_TRABAJO'];
+
+function _escHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function cargarMisTrabajos() {
+  if (Session.rol() !== 'tecnico') return _misTrabajos;
+  try {
+    const r = await apiFetch('/solicitudes/mis-trabajos');
+    _misTrabajos = r.trabajos || [];
+  } catch (e) {
+    console.warn('[FixYa] no se pudieron cargar mis trabajos', e);
+    return _misTrabajos;
+  }
+  renderizarMisTrabajos();
+  return _misTrabajos;
+}
+
+function renderizarMisTrabajos() {
+  const wrap = document.getElementById('tec-mis-trabajos');
+  const lista = document.getElementById('tec-mis-trabajos-lista');
+  const count = document.getElementById('tec-mis-trabajos-count');
+  if (!wrap || !lista) return;
+  if (_misTrabajos.length === 0) { wrap.style.display = 'none'; return; }
+
+  wrap.style.display = '';
+  if (count) count.textContent = _misTrabajos.length + ' asignado' + (_misTrabajos.length > 1 ? 's' : '');
+
+  const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CL');
+  const enCurso = _misTrabajos.find(t => ESTADOS_EN_CURSO_TEC.includes(t.estado));
+
+  lista.innerHTML = _misTrabajos.map(t => {
+    const neto = montoNetoTecnico(t.totalEstimado || t.moBase || 0);
+    const mod = etiquetaModalidad(t);
+    let estadoTxt, boton = '';
+    if (t.estado === 'EN_CAMINO' || t.estado === 'EN_TRABAJO') {
+      estadoTxt = t.estado === 'EN_CAMINO' ? '🚗 En camino' : '🔧 En trabajo';
+      boton = '<button class="btn btn-g btn-sm" onclick="abrirMiTrabajo(\'' + t.id + '\')">Continuar →</button>';
+    } else if (!t.pagado) {
+      estadoTxt = '⏳ Esperando pago del cliente';
+    } else if (enCurso) {
+      estadoTxt = '💰 Pagado · disponible al terminar el trabajo en curso';
+    } else {
+      estadoTxt = '💰 Pagado · listo para ir';
+      boton = '<button class="btn btn-g btn-sm" onclick="abrirMiTrabajo(\'' + t.id + '\')">Ir ahora →</button>';
+    }
+    return '<div class="hl-a hl" style="margin-bottom:8px;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;">' +
+      '<div style="font-size:13px;font-weight:700;">' + _escHtml(t.trabajo || 'Trabajo') + '</div>' +
+      '<span class="' + mod.cls + '" style="font-size:9px;white-space:nowrap;">' + _escHtml(mod.txt) + '</span></div>' +
+      '<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">📍 ' + _escHtml(t.direccion || t.comuna || '—') + '</div>' +
+      '<div style="font-size:11px;color:var(--muted);margin-bottom:6px;">' + estadoTxt + '</div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+      '<div><div style="font-size:10px;color:var(--muted);">Tú recibes</div>' +
+      '<div style="font-family:\'JetBrains Mono\';font-size:18px;font-weight:800;color:var(--accent);">' + fmt(neto) + '</div></div>' +
+      boton + '</div></div>';
+  }).join('');
+}
+
+// Inicia (pagado, aún sin partir) o retoma (en camino / en trabajo) uno de
+// "Mis trabajos": recién aquí pasa a ser el trabajo activo del técnico.
+async function abrirMiTrabajo(id) {
+  const t = _misTrabajos.find(x => x.id === id);
+  if (!t) { showError('No se encontró el trabajo'); return; }
+  const otro = _misTrabajos.find(x => x.id !== id && ESTADOS_EN_CURSO_TEC.includes(x.estado));
+  if (t.estado === 'CONFIRMADO' && otro) { showError('Termina primero el trabajo en curso'); return; }
+
+  localStorage.setItem('fx_solicitud_activa', JSON.stringify({
+    id: t.id,
+    trabajo: t.trabajo || '',
+    total: t.totalEstimado || 0,
+    urgencia: t.urgencia || 'normal',
+    moBase: t.moBase || 0,
+    matEstimado: t.matEstimado || 0,
+    rubroNombre: t.rubro?.nombre || '',
+    descripcion: t.descripcion || '',
+    comuna: t.comuna || '',
+    direccion: t.pagado ? (t.direccion || '') : '',
+    latCliente: t.pagado ? t.latitud : null,
+    lngCliente: t.pagado ? t.longitud : null,
+    clienteNombre: t.usuario?.nombre || '',
+  }));
+
+  if (t.estado === 'CONFIRMADO') {
+    const r = await cambiarEstado('en-camino');
+    if (!r) return; // cambiarEstado ya mostró el error
+  }
+  go(t.estado === 'EN_TRABAJO' ? 'tec-en-trabajo' : 'tec-en-camino');
 }
 
 // ── Cargar historial real desde backend ───────────────────────
@@ -5275,30 +5406,15 @@ function conectarSocket() {
 
     socket.on('nueva:solicitud', (data) => {
       console.log('[FixYa] nueva:solicitud recibida', data);
-      if (data && data.solicitudId) {
-        localStorage.setItem('fx_solicitud_activa', JSON.stringify({
-          id: data.solicitudId,
-          trabajo: data.trabajo || '',
-          total: data.totalEstimado || 0,
-          urgencia: data.urgencia || 'normal',
-          moBase: data.moBase || 0,
-          matEstimado: data.matEstimado || 0,
-          rubroNombre: data.rubro || '',
-          descripcion: data.descripcion || '',
-          fotosProblema: data.fotosProblema || [],
-          latCliente: data.latitud,
-          lngCliente: data.longitud,
-          comuna: data.comuna || '',
-        }));
-      }
       agregarNotif('tec', {
         icono: '⚡',
         color: 'var(--red)',
         titulo: 'Nuevo trabajo: ' + (data.trabajo || '—'),
         desc: (data.comuna || '') + ' · $' + Math.round(data.totalEstimado || 0).toLocaleString('es-CL'),
       });
-      poblarTecAlerta(data || {});
-      // Agregar a lista (no navegar automáticamente)
+      // Solo se agrega a la lista de disponibles: no toca el trabajo en curso
+      // (fx_solicitud_activa) ni la alerta que el técnico pueda estar mirando.
+      agregarTrabajoDisponible(data || {});
       showSuccess('Nuevo trabajo disponible');
     });
 
@@ -5306,27 +5422,37 @@ function conectarSocket() {
       console.log('[FixYa] trabajo_confirmado', data);
       agregarNotif('tec', { icono: '✅', color: 'var(--accent)', titulo: 'El cliente te eligio', desc: 'Esperando confirmación de pago' });
       showSuccess('El cliente te eligio! Esperando que confirme el pago.');
-      const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
-      if (data && data.solicitudId && !sol.id) {
-        localStorage.setItem('fx_solicitud_activa', JSON.stringify({ ...sol, id: data.solicitudId }));
-      }
-      // No navegar todavía — la dirección del cliente solo se revela
-      // cuando el pago está confirmado (ver notif:pago_recibido)
+      // Pasa de "disponibles" a "Mis trabajos" (esperando pago). No navegar:
+      // la dirección del cliente solo se revela con el pago (notif:pago_recibido)
+      if (data && data.solicitudId) quitarTrabajoDisponible(data.solicitudId);
+      cargarMisTrabajos();
     });
 
     socket.on('notif:pago_recibido', async (data) => {
       console.log('[FixYa] pago_recibido', data);
+      const id = data && data.solicitudId;
+      const trabajos = await cargarMisTrabajos();
+      const t = trabajos.find(x => x.id === id);
+      const otroEnCurso = trabajos.find(x => x.id !== id && ESTADOS_EN_CURSO_TEC.includes(x.estado));
+      // También cuenta como ocupado si está en una pantalla del flujo de otro
+      // trabajo (p. ej. cierre o calificación, cuando ya no figura en curso).
+      const pantalla = document.querySelector('.screen.active')?.id || '';
+      const PANTALLAS_FLUJO = ['s-tec-en-camino','s-tec-mat-verificar','s-tec-faltante','s-tec-en-trabajo','s-tec-cierre','s-tec-rating','s-tec-mod-tarifa'];
+      const enFlujoDeOtro = PANTALLAS_FLUJO.includes(pantalla) && getSolicitudActiva().id !== id;
+
+      // Agendado, o con otro trabajo en curso: queda en "Mis trabajos"
+      if (!t || t.agendado || otroEnCurso || enFlujoDeOtro) {
+        const msj = !t ? 'Revisa "Mis trabajos"'
+          : t.agendado ? 'Trabajo agendado: quedó en "Mis trabajos"'
+          : 'Quedó en "Mis trabajos" para cuando termines el actual';
+        agregarNotif('tec', { icono: '💰', color: 'var(--accent)', titulo: 'Pago recibido', desc: msj });
+        showSuccess('💰 Pago recibido. ' + msj + '.');
+        return;
+      }
+      // Lo antes posible / emergencia y sin otro trabajo: partir de inmediato
       agregarNotif('tec', { icono: '💰', color: 'var(--accent)', titulo: 'Pago recibido', desc: 'Dirigete al domicilio' });
       showSuccess('Pago recibido! Dirigete al domicilio.');
-      // Si después de postular el técnico abrió otro trabajo, la solicitud
-      // activa guardada es otra: apuntarla a la pagada (prepararTecEnCamino
-      // completa el resto de los datos desde el backend).
-      const solAct = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
-      if (data && data.solicitudId && solAct.id !== data.solicitudId) {
-        localStorage.setItem('fx_solicitud_activa', JSON.stringify({ id: data.solicitudId }));
-      }
-      try { await cambiarEstado('en-camino'); } catch {}
-      go('tec-en-camino');
+      await abrirMiTrabajo(id);
     });
 
     socket.on('notif:pago_adicional_recibido', (data) => {
@@ -6310,8 +6436,8 @@ function poblarTecAlerta(data) {
   // Badge urgencia
   const badge = el('tec-alerta-urgencia');
   if (badge) {
-    if (urgencia === 'emergencia') { badge.textContent = '🔴 Emergencia'; badge.className = 'tag tr'; }
-    else { badge.textContent = '🟢 Normal'; badge.className = 'tag tg'; }
+    const mod = etiquetaModalidad({ ...data, urgencia });
+    badge.textContent = mod.txt; badge.className = mod.cls;
   }
 
   // Descripción
@@ -6384,9 +6510,12 @@ async function tecAceptarYPartir() {
   const btn = document.querySelector('#s-tec-alerta .btn-g');
   if (btn) { btn.disabled = true; btn.textContent = 'Confirmando...'; }
 
-  const sol = getSolicitudActiva();
+  // El trabajo que está mirando en la alerta (no el que está ejecutando)
+  const sol = getTecViendo();
   if (!sol.id) {
-    go('tec-en-camino'); return;
+    showError('No se encontró el trabajo');
+    if (btn) { btn.disabled = false; btn.textContent = '✓ Aceptar →'; }
+    go('tec-home'); return;
   }
 
   try {

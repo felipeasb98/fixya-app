@@ -1594,7 +1594,7 @@ textarea.inp{resize:none;}
     <div class="card" style="padding:12px 14px;border-top-left-radius:0;border-top-right-radius:0;border-top:none;border-color:rgba(244,164,41,.2);">
       <div class="row" style="padding:6px 0;"><span class="rl">Materiales estimados</span><span class="rv ra" id="cot-mat">$6.500</span></div>
       <div class="row" style="padding:6px 0;"><span class="rl" id="cot-mo-desc">Mano de obra</span><span class="rv rg" id="cot-tec">$37.500</span></div>
-      <div class="row" style="padding:6px 0;display:none;"><span class="rl" style="color:var(--muted);font-size:12px;">Costo de servicio (12%)</span><span class="rv" style="color:var(--muted);font-size:12px;" id="cot-fix">$5.040</span></div>
+      <div class="row" style="padding:6px 0;display:none;"><span class="rl" style="color:var(--muted);font-size:12px;">Costo de servicio (10%)</span><span class="rv" style="color:var(--muted);font-size:12px;" id="cot-fix">$5.040</span></div>
       <div class="row row-total" style="padding-top:8px;"><span style="font-weight:700;">Total</span><span style="font-family:'JetBrains Mono';font-weight:800;color:var(--accent2);" id="cot-total2">$49.280</span></div>
     </div>
   </div>
@@ -1722,7 +1722,7 @@ textarea.inp{resize:none;}
   <div id="pin-desglose-body" style="display:none;margin-bottom:9px;">
     <div class="card" style="padding:12px 14px;border-top-left-radius:0;border-top-right-radius:0;border-top:none;border-color:rgba(244,164,41,.2);">
       <div class="row" style="padding:6px 0;"><span class="rl">M.O. pintura (<span id="p-desc-m2">7.20</span> m²)</span><span class="rv rg" id="p-mo-val">—</span></div>
-      <div class="row" style="padding:6px 0;display:none;"><span class="rl" style="color:var(--muted);font-size:12px;">Costo de servicio (12%)</span><span class="rv" style="color:var(--muted);font-size:12px;" id="p-fix-val">—</span></div>
+      <div class="row" style="padding:6px 0;display:none;"><span class="rl" style="color:var(--muted);font-size:12px;">Costo de servicio (10%)</span><span class="rv" style="color:var(--muted);font-size:12px;" id="p-fix-val">—</span></div>
       <div class="row row-total" style="padding-top:8px;"><span style="font-weight:700;">Total</span><span style="font-family:'JetBrains Mono';font-weight:800;color:var(--accent2);" id="p-total-val">—</span></div>
     </div>
   </div>
@@ -2894,7 +2894,9 @@ function updCot() {
   // Técnico recibe MO × urgencia (sin utilidad adicional)
   const calcTotal = (urgMult) => {
     const mo = Math.max(cotMO, MO_MIN) * urgMult;
-    return { mo: Math.round(mo), tec: Math.round(mo), fix: Math.round((mo + cotMat) * 0.12), total: Math.round((mo + cotMat) * 1.12) };
+    // Valor del trabajo (lo que cobra el técnico) × 1.10 = lo que paga el cliente;
+    // el 10% es la comisión de FixYa (ver montoNetoTecnico y pagos.js en el backend)
+    return { mo: Math.round(mo), tec: Math.round(mo), fix: Math.round((mo + cotMat) * 0.10), total: Math.round((mo + cotMat) * 1.10) };
   };
 
   const active = calcTotal(cliUrg);
@@ -3068,10 +3070,10 @@ function calcPintura() {
   totalM2 = Math.round(totalM2 * 100) / 100;
   const moBase = Math.max(totalM2 * MO_M2, MO_MIN_PINTURA);
   const moAsap = moBase;
-  const totalAsap = Math.round(moAsap * 1.12);
-  const totalAgenda = Math.round(moBase * 1.12);
-  const fixAsap = Math.round(moAsap * 0.12);
-  const fixAgenda = Math.round(moBase * 0.12);
+  const totalAsap = Math.round(moAsap * 1.10);   // comisión FixYa 10% sobre el valor del trabajo
+  const totalAgenda = Math.round(moBase * 1.10);
+  const fixAsap = Math.round(moAsap * 0.10);
+  const fixAgenda = Math.round(moBase * 0.10);
   const activeMo = pinModo === 'asap' ? moAsap : moBase;
   const activeTotal = pinModo === 'asap' ? totalAsap : totalAgenda;
   const activeFix = pinModo === 'asap' ? fixAsap : fixAgenda;
@@ -5803,7 +5805,7 @@ async function irATecnicos() {
     const moBaseCot = (typeof cotMO!=="undefined"?cotMO:window.cotMO) || 30000;
     const moFinal = Math.round(Math.max(moBaseCot, typeof MO_MIN !== 'undefined' ? MO_MIN : 0) * urgMult);
     const matFinal = (typeof cotMat!=="undefined"?cotMat:window.cotMat) || 0;
-    const comision = Math.round((moFinal + matFinal) * 0.12);
+    const comision = Math.round((moFinal + matFinal) * 0.10); // comisión FixYa 10%
     const total = moFinal + matFinal + comision;
 
     const data = await apiFetch('/solicitudes', {
@@ -6356,15 +6358,16 @@ function getSolicitudActiva() {
 }
 
 // ── Monto neto del técnico (comisión oculta) ─────────────────
-// Misma fórmula que usa el backend (calcularComision + montoTecnico
-// en pagos.js): el técnico solo debe ver esto, nunca el total que
-// se le cobra al cliente.
+// El cliente paga el valor del trabajo × (1 + comisión); el técnico
+// recibe el valor del trabajo = total / 1.10. Misma fórmula que el
+// backend (desglosarPagoCliente en utils/helpers.js, usada en pagos.js).
+// El técnico solo debe ver esto, nunca el total que se le cobra al cliente.
 function montoNetoTecnico(total) {
   let perfil = {};
   try { perfil = JSON.parse(localStorage.getItem('fx_perfil') || '{}'); } catch {}
   const comisionPct = perfil.comisionPct ?? 10;
   const t = total || 0;
-  return t - Math.round((t * comisionPct) / 100);
+  return Math.round(t / (1 + comisionPct / 100));
 }
 
 // ── Helper: llamar endpoint de estado ────────────────────────

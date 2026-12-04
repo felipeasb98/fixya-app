@@ -4408,7 +4408,7 @@ function renderizarTecnicos(tecnicos) {
     div.innerHTML = `
       <div class="tec-av" style="background:rgba(0,229,160,.12);">👷</div>
       <div style="flex:1;">
-        <div style="font-size:13px;font-weight:700;">${tec.nombre}</div>
+        <div style="font-size:13px;font-weight:700;">${_escHtml(tec.nombre)}</div>
         <div style="font-size:11px;color:var(--muted);">${starsHtml} <span style="color:var(--accent2);font-weight:700;">${rating}</span> · ${tec.trabajosCompletados || 0} trabajos</div>
         <div style="display:flex;gap:4px;margin-top:4px;">
           <span class="tag tg" style="font-size:9px;">✓ Verificado</span>
@@ -4456,8 +4456,8 @@ function mostrarModalConfirmarTecnico({ tecnicoId, nombre, rating, total, solici
     '<div style="font-size:12px;color:var(--muted);margin-bottom:18px;">El dinero queda retenido hasta que confirmes el trabajo</div>' +
     '<div style="display:flex;align-items:center;gap:12px;padding:12px;background:var(--card2);border-radius:12px;margin-bottom:14px;">' +
     '<div style="width:42px;height:42px;border-radius:50%;background:rgba(0,229,160,.12);display:flex;align-items:center;justify-content:center;font-size:22px;">👷</div>' +
-    '<div><div style="font-size:14px;font-weight:700;">' + nombre + '</div>' +
-    '<div style="font-size:12px;color:var(--accent2);">⭐ ' + rating + '</div></div></div>' +
+    '<div><div style="font-size:14px;font-weight:700;">' + _escHtml(nombre) + '</div>' +
+    '<div style="font-size:12px;color:var(--accent2);">⭐ ' + _escHtml(rating) + '</div></div></div>' +
     '<div style="background:var(--card2);border-radius:12px;padding:14px;margin-bottom:14px;">' +
     '<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;border-bottom:.5px solid var(--border);"><span style="color:var(--muted);">Total del trabajo</span><span style="font-family:\'JetBrains Mono\';font-weight:700;">' + fmt(total) + '</span></div>' +
     '<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;"><span style="color:var(--muted);">Estado del pago</span><span style="color:var(--accent);font-weight:600;">🔒 En escrow</span></div></div>' +
@@ -4639,13 +4639,13 @@ function renderizarTrabajosDisponibles() {
   lista.innerHTML = items.map(d => {
     const neto = montoNetoTecnico(d.totalEstimado || d.moBase || 0);
     const mod = etiquetaModalidad(d);
-    const urgLabel = mod.txt;
+    const urgLabel = _escHtml(mod.txt);
     const urgClass = mod.cls;
-    return '<div class="hl-a hl" style="margin-bottom:8px;cursor:pointer;" onclick="verTrabajoDisponible(\'' + d.solicitudId + '\')">' +
+    return '<div class="hl-a hl" style="margin-bottom:8px;cursor:pointer;" onclick="verTrabajoDisponible(\'' + _escHtml(d.solicitudId) + '\')">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
-      '<div style="font-size:13px;font-weight:700;">' + (d.trabajo || 'Trabajo disponible') + '</div>' +
+      '<div style="font-size:13px;font-weight:700;">' + _escHtml(d.trabajo || 'Trabajo disponible') + '</div>' +
       '<span class="' + urgClass + '" style="font-size:9px;">' + urgLabel + '</span></div>' +
-      '<div style="font-size:11px;color:var(--muted);margin-bottom:6px;">' + (d.descripcion ? '"' + d.descripcion.substring(0, 60) + (d.descripcion.length > 60 ? '..."' : '"') : '') + '</div>' +
+      '<div style="font-size:11px;color:var(--muted);margin-bottom:6px;">' + (d.descripcion ? _escHtml('"' + d.descripcion.substring(0, 60) + (d.descripcion.length > 60 ? '..."' : '"')) : '') + '</div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;">' +
       '<div><div style="font-size:10px;color:var(--muted);">Tú recibes</div>' +
       '<div style="font-family:\'JetBrains Mono\';font-size:18px;font-weight:800;color:var(--accent);">' + fmt(neto) + '</div></div>' +
@@ -4757,8 +4757,16 @@ function tecnicoRechazarTrabajo() {
 let _misTrabajos = [];
 const ESTADOS_EN_CURSO_TEC = ['EN_CAMINO', 'EN_TRABAJO'];
 
+// Escapa texto que viene de otra persona (cliente, técnico) antes de meterlo
+// en innerHTML: sin esto, un nombre/descripción/mensaje con <img onerror=...>
+// ejecuta código en el teléfono de quien lo ve.
 function _escHtml(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+// URL de foto apta para src="...": solo http(s), imágenes data: o blob:.
+function _urlSegura(u) {
+  const s = String(u == null ? '' : u).trim();
+  return /^(https?:\/\/|data:image\/|blob:)/i.test(s) ? _escHtml(s) : '';
 }
 
 async function cargarMisTrabajos() {
@@ -4879,7 +4887,7 @@ async function cargarStatsTecnico() {
           const comuna = p.solicitud?.comuna ? ' · ' + p.solicitud.comuna : '';
           const check = p.estado === 'LIBERADO' ? ' ✓' : '';
           const disputaAbierta = p.solicitud?.disputaEstado === 'abierta';
-          return '<div><div class="row" style="padding:10px 13px;"><span class="rl">' + nombre + comuna + '</span>' +
+          return '<div><div class="row" style="padding:10px 13px;"><span class="rl">' + _escHtml(nombre + comuna) + '</span>' +
             '<span class="rv rg">' + _fmtMonto(p.montoTecnico) + check + '</span></div>' +
             (disputaAbierta ? '<div style="padding:0 13px 10px;"><button onclick="irAResponderDisputa(\'' + p.solicitud.id + '\')" style="width:100%;padding:7px;background:rgba(255,77,109,.07);border:.5px solid rgba(255,77,109,.2);border-radius:8px;color:var(--red);font-size:11px;font-weight:600;cursor:pointer;">⚠️ Disputa abierta — responde aquí</button></div>' : '') +
             '</div>';
@@ -4918,7 +4926,7 @@ async function cargarMisPagos() {
       const tag = pagado ? '<span class="tag tg" style="font-size:9px;">Pagado</span>' : '<span class="tag ta" style="font-size:9px;">Pendiente</span>';
       const valClass = pagado ? 'rv rg' : 'rv ra';
       const disputaAbierta = p.solicitud?.disputaEstado === 'abierta';
-      return '<div style="border-bottom:.5px solid var(--border);"><div class="row" style="padding:11px 13px;"><div><div style="font-size:13px;font-weight:600;">' + nombre + ' · #' + codigo + '</div>' +
+      return '<div style="border-bottom:.5px solid var(--border);"><div class="row" style="padding:11px 13px;"><div><div style="font-size:13px;font-weight:600;">' + _escHtml(nombre + ' · #' + codigo) + '</div>' +
         '<div style="font-size:11px;color:var(--muted);">' + fecha + tipo + '</div></div>' +
         '<div style="text-align:right;"><div class="' + valClass + '">' + _fmtMonto(p.montoTecnico) + '</div>' + tag + '</div></div>' +
         (disputaAbierta ? '<div style="padding:0 13px 10px;"><button onclick="irAResponderDisputa(\'' + p.solicitud.id + '\')" style="width:100%;padding:7px;background:rgba(255,77,109,.07);border:.5px solid rgba(255,77,109,.2);border-radius:8px;color:var(--red);font-size:11px;font-weight:600;cursor:pointer;">⚠️ Disputa abierta — responde aquí</button></div>' : '') +
@@ -4953,7 +4961,10 @@ async function cargarHistorial() {
       if (e === 'EN_CAMINO') return '<span class="tag ta" style="font-size:9px;">🚗 En camino</span>';
       if (e === 'EN_TRABAJO') return '<span class="tag ta" style="font-size:9px;">🔧 En trabajo</span>';
       if (e === 'ESPERANDO_CONF') return '<span class="tag ta" style="font-size:9px;">🔍 Esperando tu confirmación</span>';
-      if (e === 'COMPLETADA') return '<span class="tag tg" style="font-size:9px;">✓ Completado</span>';
+      // El backend usa COMPLETADO (antes se comparaba con 'COMPLETADA' y todo
+      // trabajo terminado — y los en disputa — aparecían como "Cancelado")
+      if (e === 'COMPLETADO') return '<span class="tag tg" style="font-size:9px;">✓ Completado</span>';
+      if (e === 'DISPUTADO') return '<span class="tag tr" style="font-size:9px;">⚠️ En revisión</span>';
       return '<span class="tag" style="font-size:9px;background:rgba(255,255,255,.07);">Cancelado</span>';
     };
 
@@ -4967,8 +4978,8 @@ async function cargarHistorial() {
         return '<div style="border-bottom:.5px solid var(--border);">' +
           '<div class="row" style="padding:11px 13px;cursor:' + (esActivo ? 'pointer' : 'default') + ';"' +
           (esActivo ? ' onclick="verSolicitudHistorial(\'' + s.id + '\',\'' + s.estado + '\')"' : '') + '>' +
-          '<div><div style="font-size:13px;font-weight:600;">' + (s.trabajo || 'Servicio') + tec + '</div>' +
-          '<div style="font-size:11px;color:var(--muted);">' + fecha + ' · ' + s.codigo + '</div></div>' +
+          '<div><div style="font-size:13px;font-weight:600;">' + _escHtml((s.trabajo || 'Servicio') + tec) + '</div>' +
+          '<div style="font-size:11px;color:var(--muted);">' + fecha + ' · ' + _escHtml(s.codigo) + '</div></div>' +
           '<div>' + estadoLabel(s.estado) + '</div></div>' +
           (esActivo ? '<div style="padding:0 13px 10px;"><button onclick="cancelarDesdeHistorial(\'' + s.id + '\')" style="width:100%;padding:7px;background:rgba(255,77,109,.07);border:.5px solid rgba(255,77,109,.2);border-radius:8px;color:var(--red);font-size:11px;font-weight:600;cursor:pointer;">✕ Cancelar esta solicitud</button></div>' : '') +
           (dentroVentanaDisputa ? '<div style="padding:0 13px 10px;"><button onclick="irADisputarDesdeHistorial(\'' + s.id + '\')" style="width:100%;padding:7px;background:rgba(255,77,109,.07);border:.5px solid rgba(255,77,109,.2);border-radius:8px;color:var(--red);font-size:11px;font-weight:600;cursor:pointer;">⚠️ Reportar un problema</button></div>' : '') +
@@ -6422,8 +6433,8 @@ function renderNotifs(tipo) {
     div.className = 'notif';
     const ago = _timeAgo(n.ts);
     div.innerHTML = '<div class="notif-dot" style="background:' + n.color + ';"></div>' +
-      '<div><div style="font-size:13px;font-weight:700;margin-bottom:2px;">' + n.icono + ' ' + n.titulo + '</div>' +
-      (n.desc ? '<div style="font-size:12px;color:var(--muted);">' + n.desc + '</div>' : '') +
+      '<div><div style="font-size:13px;font-weight:700;margin-bottom:2px;">' + _escHtml(n.icono + ' ' + n.titulo) + '</div>' +
+      (n.desc ? '<div style="font-size:12px;color:var(--muted);">' + _escHtml(n.desc) + '</div>' : '') +
       '<div style="font-size:10px;color:var(--muted);margin-top:3px;">' + ago + '</div></div>';
     container.appendChild(div);
   });
@@ -6497,6 +6508,8 @@ function poblarTecAlerta(data) {
   if (fotos.length === 0 && typeof FotosCapturadas !== 'undefined') {
     fotos = (FotosCapturadas.solicitud || []).filter(Boolean);
   }
+  // Solo URLs de imagen válidas (una "javascript:..." se ejecutaría con window.open)
+  fotos = fotos.filter(f => _urlSegura(f));
   const fotosWrap = el('tec-alerta-fotos-wrap');
   const fotosContainer = el('tec-alerta-fotos');
   if (fotos.length > 0 && fotosContainer) {
@@ -6824,7 +6837,7 @@ async function cargarDisputaTec(id) {
 
     const fotosEl = document.getElementById('disputa-tec-fotos-cliente');
     if (fotosEl) {
-      const imgs = (sol.disputaFotos || []).map(url =>
+      const imgs = (sol.disputaFotos || []).map(_urlSegura).filter(Boolean).map(url =>
         '<img src="' + url + '" style="width:72px;height:72px;object-fit:cover;border-radius:10px;">'
       ).join('');
       fotosEl.innerHTML = imgs || '<div style="font-size:12px;color:var(--muted);">Sin fotos</div>';
@@ -6927,8 +6940,8 @@ async function poblarRespTarifa(solicitudId) {
     const foto = Array.isArray(sol.fotosTrabajo) && sol.fotosTrabajo.length
       ? sol.fotosTrabajo[sol.fotosTrabajo.length - 1] : null;
     const fotoWrap = el('resp-tarifa-foto-wrap');
-    if (foto && fotoWrap) {
-      fotoWrap.innerHTML = '<img src="' + foto + '" style="width:100%;height:100%;object-fit:cover;" alt="Foto dificultades">';
+    if (foto && fotoWrap && _urlSegura(foto)) {
+      fotoWrap.innerHTML = '<img src="' + _urlSegura(foto) + '" style="width:100%;height:100%;object-fit:cover;" alt="Foto dificultades">';
     }
 
     const solActual = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
@@ -7255,7 +7268,7 @@ function renderizarMensajesChat() {
     const hora = new Date(m.creadoAt || Date.now()).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
     const div = document.createElement('div');
     div.style.cssText = 'display:flex;justify-content:' + (esMio ? 'flex-end' : 'flex-start') + ';margin-bottom:4px;';
-    div.innerHTML = '<div style="max-width:75%;padding:8px 12px;border-radius:' + (esMio ? '14px 14px 4px 14px' : '14px 14px 14px 4px') + ';background:' + (esMio ? 'var(--accent)' : 'var(--card)') + ';color:' + (esMio ? '#05120A' : 'var(--text)') + ';font-size:13px;line-height:1.4;">' + m.texto + '<div style="font-size:9px;opacity:.6;margin-top:3px;text-align:right;">' + hora + '</div></div>';
+    div.innerHTML = '<div style="max-width:75%;padding:8px 12px;border-radius:' + (esMio ? '14px 14px 4px 14px' : '14px 14px 14px 4px') + ';background:' + (esMio ? 'var(--accent)' : 'var(--card)') + ';color:' + (esMio ? '#05120A' : 'var(--text)') + ';font-size:13px;line-height:1.4;">' + _escHtml(m.texto) + '<div style="font-size:9px;opacity:.6;margin-top:3px;text-align:right;">' + hora + '</div></div>';
     cont.appendChild(div);
   });
   cont.scrollTop = cont.scrollHeight;

@@ -353,6 +353,18 @@ function switchTab(tab) {
   if (tab === 'cuentas') cargarCuentas();
 }
 
+// Todo texto que escribe un cliente, técnico u otra cuenta (nombres, motivos,
+// respuestas, emails, direcciones) pasa por esc() antes de ir a innerHTML: este
+// panel lo usan admins, y un <img onerror=...> en un motivo de disputa
+// ejecutaría código con su sesión.
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+// URL de foto apta para src="...": solo http(s), imágenes data: o blob:.
+function urlSegura(u) {
+  const s = String(u == null ? '' : u).trim();
+  return /^(https?:\/\/|data:image\/|blob:)/i.test(s) ? esc(s) : '';
+}
 function fmtMonto(n) { return '$' + Math.round(n || 0).toLocaleString('es-CL'); }
 function fmtFecha(iso) {
   if (!iso) return '—';
@@ -381,7 +393,7 @@ async function cargarDashboard() {
     actualizarBadgeTarifas(d.tarifasPendientes);
     actualizarBadgeDisputas(d.disputasPendientes);
   } catch (e) {
-    el.innerHTML = `<div class="empty-msg">Error al cargar: ${e.message}</div>`;
+    el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
   }
   cargarColaDashboard();
 }
@@ -402,7 +414,7 @@ async function cargarColaDashboard() {
     }
     el.innerHTML = tarifas.map(s => renderTarifaCard(s)).join('') + disputas.map(s => renderDisputaCard(s)).join('');
   } catch (e) {
-    el.innerHTML = `<div class="empty-msg">Error al cargar: ${e.message}</div>`;
+    el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
   }
 }
 
@@ -429,7 +441,7 @@ async function cargarTarifas() {
     el.innerHTML = solicitudes.map(s => renderTarifaCard(s)).join('');
     if (tarifasSub === 'pendiente_revision') actualizarBadgeTarifas(solicitudes.length);
   } catch (e) {
-    el.innerHTML = `<div class="empty-msg">Error al cargar: ${e.message}</div>`;
+    el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
   }
 }
 
@@ -440,15 +452,15 @@ function renderTarifaCard(s) {
   return `
     <div class="card-item">
       <div class="top">
-        <div class="title">${s.rubro?.emoji || ''} ${s.trabajo} — ${s.codigo}</div>
+        <div class="title">${esc(s.rubro?.emoji || '')} ${esc(s.trabajo)} — ${esc(s.codigo)}</div>
         ${pendiente ? '<span class="pill pill-yellow">Pendiente</span>' : resultado}
       </div>
       <div class="meta">
-        Cliente: ${s.usuario?.nombre || '—'} · Técnico: ${s.tecnico?.nombre || '—'}<br>
-        Motivo: ${s.motivoModTarifa || '—'}<br>
+        Cliente: ${esc(s.usuario?.nombre || '—')} · Técnico: ${esc(s.tecnico?.nombre || '—')}<br>
+        Motivo: ${esc(s.motivoModTarifa || '—')}<br>
         Total original: ${fmtMonto(s.totalEstimado)} → Nuevo total: ${s.totalFinal != null ? fmtMonto(s.totalFinal) : '—'}
-        ${pendiente ? `<br>Asignado a: ${s.asignadoANombre || '—'}` : ''}
-        ${!pendiente ? `<br>Decidido por: ${s.tarifaDecididoPorNombre || '—'} el ${fmtFecha(s.tarifaDecididoAt)}` : ''}
+        ${pendiente ? `<br>Asignado a: ${esc(s.asignadoANombre || '—')}` : ''}
+        ${!pendiente ? `<br>Decidido por: ${esc(s.tarifaDecididoPorNombre || '—')} el ${fmtFecha(s.tarifaDecididoAt)}` : ''}
       </div>
       ${pendiente ? `
         <div class="actions">
@@ -493,7 +505,7 @@ async function cargarDisputas() {
     el.innerHTML = solicitudes.map(s => renderDisputaCard(s)).join('');
     if (disputasSub === 'abierta') actualizarBadgeDisputas(solicitudes.length);
   } catch (e) {
-    el.innerHTML = `<div class="empty-msg">Error al cargar: ${e.message}</div>`;
+    el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
   }
 }
 
@@ -505,24 +517,25 @@ function renderDisputaCard(s) {
     reembolso_parcial: '<span class="pill pill-yellow">Reembolso parcial</span>',
   }[s.disputaResolucion] || '';
   const pago = (s.pagos || []).find(p => p.tipo === 'inicial');
-  const fotosCliente = (s.disputaFotos || []).map(url => `<img src="${url}" style="width:56px;height:56px;object-fit:cover;border-radius:6px;margin:4px 4px 0 0;">`).join('');
-  const fotosTecnico = (s.disputaFotosTecnico || []).map(url => `<img src="${url}" style="width:56px;height:56px;object-fit:cover;border-radius:6px;margin:4px 4px 0 0;">`).join('');
+  const fotoImg = (url) => urlSegura(url) ? `<img src="${urlSegura(url)}" style="width:56px;height:56px;object-fit:cover;border-radius:6px;margin:4px 4px 0 0;">` : '';
+  const fotosCliente = (s.disputaFotos || []).map(fotoImg).join('');
+  const fotosTecnico = (s.disputaFotosTecnico || []).map(fotoImg).join('');
 
   return `
     <div class="card-item">
       <div class="top">
-        <div class="title">${s.rubro?.emoji || ''} ${s.trabajo} — ${s.codigo}</div>
+        <div class="title">${esc(s.rubro?.emoji || '')} ${esc(s.trabajo)} — ${esc(s.codigo)}</div>
         ${abierta ? '<span class="pill pill-yellow">Abierta</span>' : resultadoPill}
       </div>
       <div class="meta">
-        Cliente: ${s.usuario?.nombre || '—'} · Técnico: ${s.tecnico?.nombre || '—'}<br>
+        Cliente: ${esc(s.usuario?.nombre || '—')} · Técnico: ${esc(s.tecnico?.nombre || '—')}<br>
         Monto en escrow: ${pago ? fmtMonto(pago.monto) : '—'}<br>
-        <b>Motivo del cliente:</b> ${s.disputaMotivo || '—'}
+        <b>Motivo del cliente:</b> ${esc(s.disputaMotivo || '—')}
         ${fotosCliente ? `<br>${fotosCliente}` : ''}
-        <br><b>Respuesta del técnico:</b> ${s.disputaRespuestaTecnico || '<i>Sin respuesta aún</i>'}
+        <br><b>Respuesta del técnico:</b> ${s.disputaRespuestaTecnico ? esc(s.disputaRespuestaTecnico) : '<i>Sin respuesta aún</i>'}
         ${fotosTecnico ? `<br>${fotosTecnico}` : ''}
-        ${abierta ? `<br>Asignado a: ${s.disputaAsignadoANombre || '—'}` : ''}
-        ${!abierta ? `<br>Decidido por: ${s.disputaDecididoPorNombre || '—'} el ${fmtFecha(s.disputaDecididoAt)}` : ''}
+        ${abierta ? `<br>Asignado a: ${esc(s.disputaAsignadoANombre || '—')}` : ''}
+        ${!abierta ? `<br>Decidido por: ${esc(s.disputaDecididoPorNombre || '—')} el ${fmtFecha(s.disputaDecididoAt)}` : ''}
         ${!abierta && s.disputaReembolsoMonto != null ? `<br>Monto reembolsado: ${fmtMonto(s.disputaReembolsoMonto)}` : ''}
       </div>
       ${abierta ? `
@@ -579,11 +592,11 @@ async function cargarSolicitudes() {
       </tr></thead><tbody>
         ${solicitudes.map(s => `
           <tr class="clickable" onclick="verSolicitud('${s.id}')">
-            <td>${s.codigo}</td>
-            <td>${s.rubro?.emoji || ''} ${s.rubro?.nombre || '—'}</td>
-            <td>${s.usuario?.nombre || '—'}</td>
-            <td>${s.tecnico?.nombre || '—'}</td>
-            <td><span class="pill ${ESTADO_PILL[s.estado] || 'pill-muted'}">${s.estado}</span></td>
+            <td>${esc(s.codigo)}</td>
+            <td>${esc(s.rubro?.emoji || '')} ${esc(s.rubro?.nombre || '—')}</td>
+            <td>${esc(s.usuario?.nombre || '—')}</td>
+            <td>${esc(s.tecnico?.nombre || '—')}</td>
+            <td><span class="pill ${ESTADO_PILL[s.estado] || 'pill-muted'}">${esc(s.estado)}</span></td>
             <td>${fmtMonto(s.totalFinal || s.totalEstimado)}</td>
             <td>${fmtFecha(s.createdAt)}</td>
           </tr>
@@ -591,7 +604,7 @@ async function cargarSolicitudes() {
       </tbody></table></div>
     `;
   } catch (e) {
-    el.innerHTML = `<div class="empty-msg">Error al cargar: ${e.message}</div>`;
+    el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
   }
 }
 
@@ -599,19 +612,19 @@ async function verSolicitud(id) {
   try {
     const { solicitud: s } = await apiFetch('/soporte/solicitudes/' + id);
     abrirModal(`
-      <h3>${s.codigo} — ${s.trabajo} <button class="modal-close" onclick="cerrarModal()">✕</button></h3>
-      <div class="kv-row"><span class="k">Estado</span><span>${s.estado}</span></div>
-      <div class="kv-row"><span class="k">Rubro</span><span>${s.rubro?.emoji || ''} ${s.rubro?.nombre || '—'}</span></div>
-      <div class="kv-row"><span class="k">Cliente</span><span>${s.usuario?.nombre || '—'} (${s.usuario?.email || '—'})</span></div>
-      <div class="kv-row"><span class="k">Técnico</span><span>${s.tecnico?.nombre || '—'} (${s.tecnico?.email || '—'})</span></div>
-      <div class="kv-row"><span class="k">Dirección</span><span>${s.direccion || '—'}, ${s.comuna || ''}</span></div>
-      <div class="kv-row"><span class="k">Urgencia</span><span>${s.urgencia}</span></div>
+      <h3>${esc(s.codigo)} — ${esc(s.trabajo)} <button class="modal-close" onclick="cerrarModal()">✕</button></h3>
+      <div class="kv-row"><span class="k">Estado</span><span>${esc(s.estado)}</span></div>
+      <div class="kv-row"><span class="k">Rubro</span><span>${esc(s.rubro?.emoji || '')} ${esc(s.rubro?.nombre || '—')}</span></div>
+      <div class="kv-row"><span class="k">Cliente</span><span>${esc(s.usuario?.nombre || '—')} (${esc(s.usuario?.email || '—')})</span></div>
+      <div class="kv-row"><span class="k">Técnico</span><span>${esc(s.tecnico?.nombre || '—')} (${esc(s.tecnico?.email || '—')})</span></div>
+      <div class="kv-row"><span class="k">Dirección</span><span>${esc(s.direccion || '—')}, ${esc(s.comuna || '')}</span></div>
+      <div class="kv-row"><span class="k">Urgencia</span><span>${esc(s.urgencia)}</span></div>
       <div class="kv-row"><span class="k">M.O. base</span><span>${fmtMonto(s.moBase)}</span></div>
       <div class="kv-row"><span class="k">Materiales est.</span><span>${fmtMonto(s.matEstimado)}</span></div>
       <div class="kv-row"><span class="k">Total estimado</span><span>${fmtMonto(s.totalEstimado)}</span></div>
       <div class="kv-row"><span class="k">Total final</span><span>${s.totalFinal != null ? fmtMonto(s.totalFinal) : '—'}</span></div>
       <div class="kv-row"><span class="k">Postulantes</span><span>${(s.postulaciones || []).length}</span></div>
-      <div class="kv-row"><span class="k">Pagos</span><span>${(s.pagos || []).map(p => `${p.tipo}: ${fmtMonto(p.monto)} (${p.estado})`).join(', ') || '—'}</span></div>
+      <div class="kv-row"><span class="k">Pagos</span><span>${(s.pagos || []).map(p => `${esc(p.tipo)}: ${fmtMonto(p.monto)} (${esc(p.estado)})`).join(', ') || '—'}</span></div>
       <div class="kv-row"><span class="k">Rating cliente→técnico</span><span>${s.rating?.estrellasCliente ?? '—'}</span></div>
       <div class="kv-row"><span class="k">Rating técnico→cliente</span><span>${s.rating?.estrellasTecnico ?? '—'}</span></div>
       <div class="kv-row"><span class="k">Creada</span><span>${fmtFecha(s.createdAt)}</span></div>
@@ -634,8 +647,8 @@ async function cargarTecnicos() {
       </tr></thead><tbody>
         ${tecnicos.map(t => `
           <tr>
-            <td>${t.nombre}<br><span style="color:var(--muted);font-size:11px;">${t.email}</span></td>
-            <td>${(t.rubros || []).map(r => r.rubro.emoji + ' ' + r.rubro.nombre).join(', ') || '—'}</td>
+            <td>${esc(t.nombre)}<br><span style="color:var(--muted);font-size:11px;">${esc(t.email)}</span></td>
+            <td>${esc((t.rubros || []).map(r => r.rubro.emoji + ' ' + r.rubro.nombre).join(', ') || '—')}</td>
             <td>${t.activo ? '<span class="pill pill-green">Sí</span>' : '<span class="pill pill-red">No</span>'}</td>
             <td>${t.disponible ? '<span class="pill pill-green">Sí</span>' : '<span class="pill pill-muted">No</span>'}</td>
             <td>${t.comisionPct}%</td>
@@ -647,7 +660,7 @@ async function cargarTecnicos() {
       </tbody></table></div>
     `;
   } catch (e) {
-    el.innerHTML = `<div class="empty-msg">Error al cargar: ${e.message}</div>`;
+    el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
   }
 }
 
@@ -664,9 +677,9 @@ async function cargarUsuarios() {
       </tr></thead><tbody>
         ${usuarios.map(u => `
           <tr>
-            <td>${u.nombre}</td>
-            <td>${u.email}</td>
-            <td>${u.telefono || '—'}</td>
+            <td>${esc(u.nombre)}</td>
+            <td>${esc(u.email)}</td>
+            <td>${esc(u.telefono || '—')}</td>
             <td>${u.emailVerificado ? '<span class="pill pill-green">Sí</span>' : '<span class="pill pill-muted">No</span>'}</td>
             <td>${u._count?.solicitudes ?? 0}</td>
             <td>${fmtFecha(u.createdAt)}</td>
@@ -675,7 +688,7 @@ async function cargarUsuarios() {
       </tbody></table></div>
     `;
   } catch (e) {
-    el.innerHTML = `<div class="empty-msg">Error al cargar: ${e.message}</div>`;
+    el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
   }
 }
 
@@ -689,10 +702,10 @@ async function cargarCuentas() {
     el.innerHTML = cuentas.map(c => `
       <div class="card-item">
         <div class="top">
-          <div class="title">${c.nombre} ${c.esAdmin ? '<span class="pill pill-blue">Admin</span>' : '<span class="pill pill-muted">Agente</span>'}</div>
+          <div class="title">${esc(c.nombre)} ${c.esAdmin ? '<span class="pill pill-blue">Admin</span>' : '<span class="pill pill-muted">Agente</span>'}</div>
           ${c.bloqueadoAt ? '<span class="pill pill-red">Bloqueada</span>' : (c.activo ? '<span class="pill pill-green">Activa</span>' : '<span class="pill pill-red">Inactiva</span>')}
         </div>
-        <div class="meta">${c.email} · desde ${fmtFecha(c.createdAt)}${c.bloqueadoAt ? ` · bloqueada el ${fmtFecha(c.bloqueadoAt)} por intentos fallidos` : ''}</div>
+        <div class="meta">${esc(c.email)} · desde ${fmtFecha(c.createdAt)}${c.bloqueadoAt ? ` · bloqueada el ${fmtFecha(c.bloqueadoAt)} por intentos fallidos` : ''}</div>
         ${c.id !== propiaId ? `
           <div class="actions">
             ${c.bloqueadoAt ? `<button class="btn-accent-sm" onclick="desbloquearCuenta('${c.id}')">Desbloquear</button>` : ''}
@@ -702,7 +715,7 @@ async function cargarCuentas() {
       </div>
     `).join('');
   } catch (e) {
-    el.innerHTML = `<div class="empty-msg">Error al cargar: ${e.message}</div>`;
+    el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
   }
 }
 

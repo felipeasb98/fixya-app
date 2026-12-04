@@ -3857,7 +3857,8 @@ window.addEventListener('DOMContentLoaded', () => {
         // Verificar que la solicitud sigue activa antes de mostrar
         setTimeout(async () => {
           try {
-            const data = await apiFetch('/solicitudes/' + solTec.id);
+            // El backend responde { solicitud: {...} }
+            const data = (await apiFetch('/solicitudes/' + solTec.id))?.solicitud;
             const estadosActivos = ['PENDIENTE','CON_POSTULANTES','CONFIRMADO','EN_CAMINO','EN_TRABAJO','ESPERANDO_CONF'];
             if (!data || !estadosActivos.includes(data.estado)) {
               localStorage.removeItem('fx_solicitud_activa');
@@ -3867,7 +3868,9 @@ window.addEventListener('DOMContentLoaded', () => {
             if (data.estado === 'EN_CAMINO') { go('tec-en-camino'); return; }
             if (data.estado === 'EN_TRABAJO') { go('tec-mat-verificar'); return; }
             // Si pendiente, mostrar en lista de disponibles
-            agregarTrabajoDisponible({ ...solTec, solicitudId: solTec.id, trabajo: data.trabajo, urgencia: data.urgencia });
+            if (['PENDIENTE','CON_POSTULANTES'].includes(data.estado)) {
+              agregarTrabajoDisponible({ ...solTec, solicitudId: solTec.id, trabajo: data.trabajo, urgencia: data.urgencia });
+            }
           } catch {
             localStorage.removeItem('fx_solicitud_activa');
           }
@@ -3880,9 +3883,10 @@ window.addEventListener('DOMContentLoaded', () => {
         const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
         if (!sol.id) return;
         try {
-          const data = await apiFetch('/solicitudes/' + sol.id);
+          // El backend responde { solicitud: {...} }
+          const data = (await apiFetch('/solicitudes/' + sol.id))?.solicitud;
           if (!data) { localStorage.removeItem('fx_solicitud_activa'); return; }
-          const activos = ['PENDIENTE','CONFIRMADO','EN_CAMINO','EN_TRABAJO','ESPERANDO_CONF'];
+          const activos = ['PENDIENTE','CON_POSTULANTES','CONFIRMADO','EN_CAMINO','EN_TRABAJO','ESPERANDO_CONF'];
           if (!activos.includes(data.estado)) {
             localStorage.removeItem('fx_solicitud_activa');
             return;
@@ -3895,7 +3899,7 @@ window.addEventListener('DOMContentLoaded', () => {
             trabajo: data.trabajo || sol.trabajo,
           }));
           // Navegar a pantalla correcta según estado
-          if (data.estado === 'PENDIENTE') {
+          if (data.estado === 'PENDIENTE' || data.estado === 'CON_POSTULANTES') {
             await cargarTecnicosDisponibles(sol.id);
             go('cli-tecnicos');
           } else if (data.estado === 'ACEPTADA' || data.estado === 'EN_CAMINO') {
@@ -4501,8 +4505,9 @@ async function actualizarCardSolActiva() {
   if (!sol.id) { container.style.display = 'none'; return; }
 
   try {
-    const data = await apiFetch('/solicitudes/' + sol.id);
-    const activos = ['PENDIENTE','CONFIRMADO','EN_CAMINO','EN_TRABAJO','ESPERANDO_CONF'];
+    // El backend responde { solicitud: {...} }
+    const data = (await apiFetch('/solicitudes/' + sol.id))?.solicitud;
+    const activos = ['PENDIENTE','CON_POSTULANTES','CONFIRMADO','EN_CAMINO','EN_TRABAJO','ESPERANDO_CONF'];
     if (!data || !activos.includes(data.estado)) {
       localStorage.removeItem('fx_solicitud_activa');
       localStorage.removeItem('fx_fotos_solicitud');

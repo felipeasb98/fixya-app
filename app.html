@@ -2732,7 +2732,9 @@ let schedModo = 'agenda', schedDia = 'Hoy', schedBloque = '08:00–12:00';
 
 function setModo(m) {
   schedModo = m;
-  const mults = { agenda: 1.0, asap: 1.0, emer: 1.35 };
+  // Decisión fija (CLAUDE.md): agendar y lo antes posible ×1.0, emergencia ×1.5.
+  // Es el mismo multiplicador que se usa al crear la solicitud.
+  const mults = { agenda: 1.0, asap: 1.0, emer: 1.5 };
   cliUrg = mults[m];
 
   // Full mode elements
@@ -2760,27 +2762,34 @@ function setModo(m) {
 const DIAS_NOMBRE = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 const MESES_NOMBRE = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 
-// Fecha base simulada: 21 marzo 2026 (hoy en el prototipo)
-const BASE_DATE = new Date(2026, 2, 21);
-let calMesActual = new Date(2026, 2, 1);
-let schedFechaCompleta = 'Lunes 21/03/2026';
+// Fecha base: hoy (antes era una fecha simulada fija, 21/03/2026)
+const BASE_DATE = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
+let calMesActual = new Date(BASE_DATE.getFullYear(), BASE_DATE.getMonth(), 1);
+let schedFecha = new Date(BASE_DATE);              // día elegido (Date, medianoche local)
+let schedFechaCompleta = formatFechaCompleta(BASE_DATE);
+const DIAS_CORTO = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
 
-function selDia(el, dia) {
+// Los chips después de "Hoy" y "Mañana" muestran los días reales siguientes
+// (antes decían fijo "Jue 20 / Vie 21 / Sáb 22").
+function renderChipsDias() {
+  const chips = document.querySelectorAll('#dias-btns .chip-dia:not(#chip-cal)');
+  chips.forEach((c, i) => {
+    if (i < 2) return; // "Hoy" y "Mañana"
+    const d = new Date(BASE_DATE); d.setDate(d.getDate() + i);
+    const lbl = DIAS_CORTO[d.getDay()] + ' ' + d.getDate();
+    c.textContent = lbl;
+    c.setAttribute('onclick', "selDia(this,'" + lbl + "'," + i + ")");
+  });
+}
+document.addEventListener('DOMContentLoaded', () => { renderChipsDias(); updAgendaLabel(); });
+
+function selDia(el, dia, offset) {
   schedDia = dia;
-  // Calcular fecha completa según chip
-  const offset = {'Hoy':0,'Mañana':1,'Jue 20':-1,'Vie 21':0,'Sáb 22':1}[dia];
-  if (dia === 'Hoy') {
-    schedFechaCompleta = formatFechaCompleta(BASE_DATE);
-  } else if (dia === 'Mañana') {
-    const d = new Date(BASE_DATE); d.setDate(d.getDate()+1);
-    schedFechaCompleta = formatFechaCompleta(d);
-  } else {
-    // chips fijos de esta semana
-    const partes = dia.split(' ');
-    const numDia = parseInt(partes[1]);
-    const d = new Date(2026, 2, numDia);
-    schedFechaCompleta = formatFechaCompleta(d);
-  }
+  // offset = días desde hoy ("Hoy" 0, "Mañana" 1, el resto lo pasa el chip)
+  const off = offset != null ? offset : (dia === 'Mañana' ? 1 : 0);
+  const d = new Date(BASE_DATE); d.setDate(d.getDate() + off);
+  schedFecha = d;
+  schedFechaCompleta = formatFechaCompleta(d);
   document.querySelectorAll('#dias-btns .chip-dia').forEach(c => c.classList.remove('on'));
   el.classList.add('on');
   updAgendaLabel();
@@ -2790,6 +2799,7 @@ function selDia(el, dia) {
 function selDiaCalendario(dia, mes, anio) {
   const d = new Date(anio, mes, dia);
   schedDia = dia + '/' + String(mes+1).padStart(2,'0');
+  schedFecha = d;
   schedFechaCompleta = formatFechaCompleta(d);
   document.querySelectorAll('#dias-btns .chip-dia').forEach(c => c.classList.remove('on'));
   document.getElementById('chip-cal').classList.add('on');
@@ -2889,8 +2899,8 @@ function updCot() {
 
   const active = calcTotal(cliUrg);
   const totalA = calcTotal(1.0).total;
-  const totalU = calcTotal(1.10).total;
-  const totalE = calcTotal(1.35).total;
+  const totalU = calcTotal(1.0).total;   // lo antes posible = mismo precio que agendar
+  const totalE = calcTotal(1.5).total;   // emergencia ×1.5 (igual que al crear la solicitud)
 
   setV('cot-ttl-bar', cotNombre);
   setV('cot-dur-tag', '⏱️ ' + cotDur);
@@ -4541,6 +4551,10 @@ async function actualizarCardSolActiva() {
   if (s.fotoMateriales) {
     if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '📸 Verifica los materiales del técnico';
     if (el('cli-home-sol-estado')) { el('cli-home-sol-estado').textContent = '🔵 Verificando'; el('cli-home-sol-estado').className = 'tag tb'; }
+  } else if ((s.tecnicoId || s.tecnicoNombre) && s.agendado && s.estado === 'CONFIRMADO') {
+    // Agendado y aún no sale: mostrar la fecha en vez de "en camino"
+    if (el('cli-home-sol-tecnico')) el('cli-home-sol-tecnico').textContent = (s.tecnicoNombre || 'Técnico') + ' · Agendado';
+    if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '📅 ' + (s.fechaAgendada || 'Fecha agendada') + (s.bloqueAgendado ? ' · ' + s.bloqueAgendado : '');
   } else if (s.tecnicoId || s.tecnicoNombre) {
     if (el('cli-home-sol-tecnico')) el('cli-home-sol-tecnico').textContent = (s.tecnicoNombre || 'Técnico') + ' · En camino';
     if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '🚗 El técnico viene en camino';
@@ -5761,12 +5775,33 @@ async function irATecnicos() {
     showError('Debes iniciar sesión para continuar.');
     return;
   }
+  // schedModo/schedFecha/schedBloque son `let` del primer <script>: no existen
+  // como window.schedModo (antes se leían así y la modalidad nunca llegaba:
+  // toda solicitud quedaba "normal" y "no agendada").
+  const modo = typeof schedModo !== 'undefined' ? schedModo : 'asap';
+  const esAgenda = modo === 'agenda';
+  let fechaAgendadaISO = null;
+  if (esAgenda) {
+    // Inicio del bloque elegido, en hora local (ej. "08:00–12:00" → 08:00)
+    const horas = String(schedBloque).match(/\d{1,2}(?=:)/g) || ['8', '12'];
+    const hIni = parseInt(horas[0], 10);
+    const hFin = parseInt(horas[1] ?? horas[0], 10);
+    const ini = new Date(schedFecha); ini.setHours(hIni, 0, 0, 0);
+    const fin = new Date(schedFecha); fin.setHours(hFin, 0, 0, 0);
+    if (fin <= new Date()) {
+      showError('Ese bloque horario ya pasó. Elige otro día u horario.');
+      return;
+    }
+    fechaAgendadaISO = ini.toISOString();
+  }
   const btn = document.getElementById('btn-ir-tecnicos');
   if (btn) { btn.disabled = true; btn.textContent = 'Buscando técnicos...'; }
   try {
-    const urgencia = window.schedModo === 'emer' || window.schedModo === 'emergencia' ? 'emergencia' : 'normal';
+    const urgencia = modo === 'emer' || modo === 'emergencia' ? 'emergencia' : 'normal';
     const urgMult = urgencia === 'emergencia' ? 1.5 : 1.0;
-    const moFinal = Math.round(((typeof cotMO!=="undefined"?cotMO:window.cotMO) || 30000) * urgMult);
+    // Mismo cálculo que la cotización en pantalla (updCot): MO mínima MO_MIN
+    const moBaseCot = (typeof cotMO!=="undefined"?cotMO:window.cotMO) || 30000;
+    const moFinal = Math.round(Math.max(moBaseCot, typeof MO_MIN !== 'undefined' ? MO_MIN : 0) * urgMult);
     const matFinal = (typeof cotMat!=="undefined"?cotMat:window.cotMat) || 0;
     const comision = Math.round((moFinal + matFinal) * 0.12);
     const total = moFinal + matFinal + comision;
@@ -5785,7 +5820,9 @@ async function irATecnicos() {
         longitud: Solicitud.longitud,
         direccion: Solicitud.direccion || null,
         comuna: Solicitud.comuna,
-        agendado: (window.schedModo||null) === 'agenda',
+        agendado: esAgenda,
+        fechaAgendada: fechaAgendadaISO,
+        bloqueHorario: esAgenda ? schedBloque : null,
         fotosProblema: [],
       }),
     });
@@ -5805,10 +5842,10 @@ async function irATecnicos() {
       total,
       rubroNombre: Solicitud.rubroNombre || '',
       matEstimado: matFinal,
-      agendado: (window.schedModo || 'asap') === 'agenda',
-      schedModo: window.schedModo || 'asap',
-      fechaAgendada: window.schedFechaCompleta || null,
-      bloqueAgendado: window.schedBloque || null,
+      agendado: esAgenda,
+      schedModo: modo,
+      fechaAgendada: esAgenda ? schedFechaCompleta : null,
+      bloqueAgendado: esAgenda ? schedBloque : null,
       fotosProblema: [],
       tieneFotos: _fotosParaGuardar.length,
     }));

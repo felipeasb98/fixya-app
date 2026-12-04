@@ -2621,6 +2621,7 @@ function go(id) {
   if (fullId === 's-cli-perfil') setTimeout(() => { if (typeof revisarAdicionalPendiente === 'function') revisarAdicionalPendiente(); }, 50);
   if (fullId === 's-tec-mod-tarifa') setTimeout(() => { if (typeof poblarTecModTarifa === 'function') poblarTecModTarifa(); }, 50);
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarStatsTecnico === 'function') cargarStatsTecnico(); }, 50);
+  if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarTrabajosDisponibles === 'function') cargarTrabajosDisponibles(); }, 50);
   if (fullId === 's-tec-pagos') setTimeout(() => { if (typeof cargarMisPagos === 'function') cargarMisPagos(); }, 50);
 }
 
@@ -4620,6 +4621,40 @@ function renderizarTrabajosDisponibles() {
   }).join('');
 }
 
+// Al entrar a tec-home se piden al servidor los trabajos que siguen abiertos,
+// así el técnico ve también los creados mientras no estaba conectado. La lista
+// del servidor reemplaza a la local (quita los que otro técnico ya tomó).
+async function cargarTrabajosDisponibles() {
+  if (Session.rol() !== 'tecnico') return;
+  let r;
+  try { r = await apiFetch('/solicitudes/disponibles'); }
+  catch (e) { console.warn('[FixYa] no se pudieron cargar trabajos disponibles', e); return; }
+  let rechazados = [];
+  try { rechazados = JSON.parse(localStorage.getItem('fx_tec_rechazados') || '[]'); } catch {}
+  Object.keys(_trabajosDisponibles).forEach(k => delete _trabajosDisponibles[k]);
+  (r.solicitudes || []).forEach(s => {
+    if (s.yaPostulado || rechazados.includes(s.id)) return;
+    _trabajosDisponibles[s.id] = {
+      solicitudId: s.id,
+      codigo: s.codigo,
+      trabajo: s.trabajo,
+      urgencia: s.urgencia,
+      comuna: s.comuna,
+      direccion: s.direccion,
+      totalEstimado: s.totalEstimado,
+      moBase: s.moBase,
+      matEstimado: s.matEstimado,
+      rubro: s.rubro?.nombre || '',
+      latitud: s.latitud,
+      longitud: s.longitud,
+      distanciaKm: s.distanciaKm,
+      descripcion: s.descripcion || '',
+      fotosProblema: s.fotosProblema || [],
+    };
+  });
+  renderizarTrabajosDisponibles();
+}
+
 function verTrabajoDisponible(solicitudId) {
   const data = _trabajosDisponibles[solicitudId];
   if (!data) return;
@@ -4630,6 +4665,8 @@ function verTrabajoDisponible(solicitudId) {
     total: data.totalEstimado || 0,
     urgencia: data.urgencia || 'normal',
     moBase: data.moBase || 0,
+    matEstimado: data.matEstimado || 0,
+    rubroNombre: data.rubro || '',
     descripcion: data.descripcion || '',
     fotosProblema: data.fotosProblema || [],
     latCliente: data.latitud,
@@ -4643,7 +4680,15 @@ function verTrabajoDisponible(solicitudId) {
 // ── Técnico rechaza trabajo → quitarlo de la lista ───────────
 function tecnicoRechazarTrabajo() {
   const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
-  if (sol.id) quitarTrabajoDisponible(sol.id);
+  if (sol.id) {
+    quitarTrabajoDisponible(sol.id);
+    // Recordar el rechazo para que no reaparezca al recargar la lista
+    try {
+      const rech = JSON.parse(localStorage.getItem('fx_tec_rechazados') || '[]');
+      if (!rech.includes(sol.id)) rech.push(sol.id);
+      localStorage.setItem('fx_tec_rechazados', JSON.stringify(rech.slice(-50)));
+    } catch {}
+  }
   localStorage.removeItem('fx_solicitud_activa');
   if (typeof stopTimer === 'function') stopTimer('tmr-tec', '—');
   go('tec-home');
@@ -5268,6 +5313,13 @@ function conectarSocket() {
       console.log('[FixYa] pago_recibido', data);
       agregarNotif('tec', { icono: '💰', color: 'var(--accent)', titulo: 'Pago recibido', desc: 'Dirigete al domicilio' });
       showSuccess('Pago recibido! Dirigete al domicilio.');
+      // Si después de postular el técnico abrió otro trabajo, la solicitud
+      // activa guardada es otra: apuntarla a la pagada (prepararTecEnCamino
+      // completa el resto de los datos desde el backend).
+      const solAct = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+      if (data && data.solicitudId && solAct.id !== data.solicitudId) {
+        localStorage.setItem('fx_solicitud_activa', JSON.stringify({ id: data.solicitudId }));
+      }
       try { await cambiarEstado('en-camino'); } catch {}
       go('tec-en-camino');
     });
@@ -5758,6 +5810,38 @@ function iniciarGPSTecnico() {
   });
 }
 
+// Antes del pago el técnico solo tiene la dirección por rango y coordenadas
+// aproximadas. Al entrar a "en camino" se vuelve a pedir la solicitud: ya
+// asignado y con el pago confirmado, el backend entrega la dirección exacta.
+async function prepararTecEnCamino() {
+  const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+  if (sol.id) {
+    try {
+      const r = await apiFetch('/solicitudes/' + sol.id);
+      const s = r && r.solicitud;
+      if (s && !s.direccionAproximada) {
+        localStorage.setItem('fx_solicitud_activa', JSON.stringify({
+          ...sol,
+          trabajo: s.trabajo || sol.trabajo,
+          total: s.totalEstimado || sol.total,
+          urgencia: s.urgencia || sol.urgencia,
+          moBase: s.moBase || sol.moBase,
+          matEstimado: s.matEstimado ?? sol.matEstimado,
+          rubroNombre: s.rubro?.nombre || sol.rubroNombre || '',
+          descripcion: s.descripcion ?? sol.descripcion,
+          comuna: s.comuna || sol.comuna || '',
+          direccion: s.direccion || '',
+          latCliente: s.latitud,
+          lngCliente: s.longitud,
+          clienteNombre: s.usuario?.nombre || '',
+        }));
+      }
+    } catch (e) { console.warn('[FixYa] no se pudo obtener la dirección exacta', e); }
+  }
+  if (typeof poblarTecEnCamino === 'function') poblarTecEnCamino();
+  iniciarGPSTecnico();
+}
+
 // ── Abrir Google Maps con ruta al cliente ─────────────────────
 function abrirGoogleMapsTecnico() {
   const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
@@ -6011,8 +6095,8 @@ window.go = function(id) {
   }
   // Técnico entra a "en camino" → iniciar GPS
   if (id === 'tec-en-camino') {
-    setTimeout(iniciarGPSTecnico, 300);
     setTimeout(() => { if (typeof poblarTecEnCamino === 'function') poblarTecEnCamino(); }, 150);
+    setTimeout(prepararTecEnCamino, 300);
   }
   if (id === 'tec-en-trabajo') {
     setTimeout(() => { if (typeof poblarTecEnTrabajo === 'function') poblarTecEnTrabajo(); }, 100);
@@ -6271,6 +6355,10 @@ function poblarTecAlerta(data) {
       const dist = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
       distStr = dist < 1 ? Math.round(dist*1000) + ' m' : dist.toFixed(1) + ' km';
     }
+  }
+  // Sin GPS en vivo: usar la distancia que calcula el backend (coordenadas exactas)
+  if (distStr === '—' && data.distanciaKm != null) {
+    distStr = data.distanciaKm < 1 ? Math.round(data.distanciaKm*1000) + ' m' : data.distanciaKm.toFixed(1) + ' km';
   }
   if (el('tec-alerta-dist')) {
     const dirText = data.direccion || data.comuna || '';

@@ -2697,6 +2697,7 @@ function go(id) {
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarStatsTecnico === 'function') cargarStatsTecnico(); }, 50);
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarTrabajosDisponibles === 'function') cargarTrabajosDisponibles(); }, 50);
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarMisTrabajos === 'function') cargarMisTrabajos(); }, 50);
+  if (fullId === 's-tec-home' || fullId === 's-cli-home') setTimeout(() => { if (typeof revisarPush === 'function') revisarPush(); }, 800);
   if (fullId === 's-tec-pagos') setTimeout(() => { if (typeof cargarMisPagos === 'function') cargarMisPagos(); }, 50);
 }
 
@@ -4297,7 +4298,88 @@ async function submitRegTec() {
 async function cerrarSesion() {
   try { await apiFetch('/auth/logout', { method: 'POST' }); } catch {}
   Session.clear();
+  try { localStorage.removeItem('fx_fcm'); } catch {} // el backend borra el token en /logout
   go('s0');
+}
+
+// ── NOTIFICACIONES PUSH (Firebase Cloud Messaging) ────────────
+// Datos PÚBLICOS del proyecto Firebase: el bloque firebaseConfig de la app web
+// (Configuración del proyecto → General) y la clave pública de "Certificados
+// push web" (Cloud Messaging). Mientras estén en null el push queda apagado y
+// no se muestra nada. El backend envía con FIREBASE_* en Railway.
+const FIREBASE_WEB_CONFIG = null;
+const FCM_VAPID_KEY = null;
+const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
+
+function pushSoportado() {
+  return !!(FIREBASE_WEB_CONFIG && FCM_VAPID_KEY && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
+}
+
+function _cargarScript(src) {
+  return new Promise((ok, err) => {
+    if (document.querySelector('script[src="' + src + '"]')) return ok();
+    const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = err;
+    document.head.appendChild(s);
+  });
+}
+
+// Registra este teléfono para push y le pasa el token al backend (solo si
+// cambió el token o el usuario). Requiere el permiso ya concedido.
+async function registrarPush() {
+  if (!pushSoportado() || Notification.permission !== 'granted' || !Session.existe()) return false;
+  try {
+    await _cargarScript(FIREBASE_SDK + 'firebase-app-compat.js');
+    await _cargarScript(FIREBASE_SDK + 'firebase-messaging-compat.js');
+    if (!firebase.apps.length) firebase.initializeApp(FIREBASE_WEB_CONFIG);
+    // La config viaja en la URL del service worker (así vive en un solo lugar)
+    const reg = await navigator.serviceWorker.register('firebase-messaging-sw.js?c=' + encodeURIComponent(JSON.stringify(FIREBASE_WEB_CONFIG)));
+    const token = await firebase.messaging().getToken({ vapidKey: FCM_VAPID_KEY, serviceWorkerRegistration: reg });
+    if (!token) return false;
+    const uid = (Session.perfil() || {}).id;
+    let prev = {}; try { prev = JSON.parse(localStorage.getItem('fx_fcm') || '{}'); } catch {}
+    if (prev.token !== token || prev.uid !== uid) {
+      const ruta = Session.rol() === 'tecnico' ? '/tecnicos/perfil' : '/usuarios/perfil';
+      await apiFetch(ruta, { method: 'PATCH', body: JSON.stringify({ fcmToken: token }) });
+      localStorage.setItem('fx_fcm', JSON.stringify({ token, uid }));
+    }
+    return true;
+  } catch (e) {
+    console.warn('[FixYa] no se pudo activar push', e);
+    return false;
+  }
+}
+
+// Al entrar al inicio (cliente o técnico): con permiso ya dado, registra en
+// silencio; si nunca se preguntó, muestra la tarjeta "Activa las
+// notificaciones" (el navegador exige pedir el permiso tras un toque).
+function revisarPush() {
+  if (!pushSoportado() || !Session.existe()) return;
+  if (Notification.permission === 'granted') { registrarPush(); return; }
+  if (Notification.permission !== 'default') return; // bloqueadas: no insistir
+  let omitido = 0; try { omitido = parseInt(localStorage.getItem('fx_push_omitido') || '0', 10) || 0; } catch {}
+  if (Date.now() - omitido < 7 * 24 * 3600 * 1000) return; // "Ahora no": volver a ofrecer en 7 días
+  const pantalla = document.querySelector('#s-tec-home.active, #s-cli-home.active');
+  const wrap = pantalla && pantalla.querySelector('.wrap');
+  if (!wrap || wrap.querySelector('.push-banner')) return;
+  const esTec = Session.rol() === 'tecnico';
+  const card = document.createElement('div');
+  card.className = 'card push-banner';
+  card.style.cssText = 'margin-bottom:12px;padding:12px 13px;';
+  card.innerHTML = '<div style="font-size:13px;font-weight:700;margin-bottom:3px;">🔔 Activa las notificaciones</div>' +
+    '<div style="font-size:11px;color:var(--muted);margin-bottom:9px;">' +
+    (esTec ? 'Te avisamos de trabajos nuevos y pagos aunque tengas la app cerrada.' : 'Te avisamos cuando un técnico postule, vaya en camino o termine.') + '</div>' +
+    '<div style="display:flex;gap:8px;"><button class="btn btn-g btn-sm" style="flex:1;">Activar</button>' +
+    '<button class="btn btn-ghost btn-sm" style="flex:1;">Ahora no</button></div>';
+  const [btnSi, btnNo] = card.querySelectorAll('button');
+  btnSi.onclick = async () => {
+    btnSi.disabled = true; btnSi.textContent = 'Activando...';
+    const permiso = await Notification.requestPermission();
+    card.remove();
+    if (permiso === 'granted' && await registrarPush()) showSuccess('🔔 Notificaciones activadas');
+    else if (permiso === 'denied') showError('Notificaciones bloqueadas. Puedes activarlas en la configuración del navegador.');
+  };
+  btnNo.onclick = () => { try { localStorage.setItem('fx_push_omitido', String(Date.now())); } catch {} card.remove(); };
+  wrap.insertBefore(card, wrap.children[1] || null);
 }
 
 // ── Reemplazar botones de s0 para pedir login ─────────────────

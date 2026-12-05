@@ -6792,8 +6792,9 @@ async function tecTermino() {
   const btn = document.querySelector('#s-tec-en-trabajo .btn-g:last-of-type, #s-tec-en-trabajo .btn-g');
   if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
 
-  const fotosCierre = FotosCapturadas?.solicitud || [];
-  const res = await cambiarEstado('trabajo-terminado', 'PATCH', { fotosCierre });
+  // Las fotos de cierre reales se suben después, en tec-cierre (cerrarTrabajo).
+  // Antes aquí se mandaban FotosCapturadas.solicitud, que son fotos del cliente.
+  const res = await cambiarEstado('trabajo-terminado', 'PATCH');
   if (btn) { btn.disabled = false; btn.textContent = 'Terminé el trabajo →'; }
   if (!res) return;
 

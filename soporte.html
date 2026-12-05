@@ -365,6 +365,12 @@ function urlSegura(u) {
   const s = String(u == null ? '' : u).trim();
   return /^(https?:\/\/|data:image\/|blob:)/i.test(s) ? esc(s) : '';
 }
+// Miniaturas de fotos (se abren en grande al tocarlas). Las URLs pasan por urlSegura().
+function galeriaFotos(urls) {
+  const ok = (urls || []).map(urlSegura).filter(Boolean);
+  if (!ok.length) return '—';
+  return ok.map(u => `<a href="${u}" target="_blank" rel="noopener"><img src="${u}" style="width:64px;height:64px;object-fit:cover;border-radius:6px;margin:2px 4px 2px 0;"></a>`).join('');
+}
 function fmtMonto(n) { return '$' + Math.round(n || 0).toLocaleString('es-CL'); }
 function fmtFecha(iso) {
   if (!iso) return '—';
@@ -517,7 +523,7 @@ function renderDisputaCard(s) {
     reembolso_parcial: '<span class="pill pill-yellow">Reembolso parcial</span>',
   }[s.disputaResolucion] || '';
   const pago = (s.pagos || []).find(p => p.tipo === 'inicial');
-  const fotoImg = (url) => urlSegura(url) ? `<img src="${urlSegura(url)}" style="width:56px;height:56px;object-fit:cover;border-radius:6px;margin:4px 4px 0 0;">` : '';
+  const fotoImg = (url) => urlSegura(url) ? `<a href="${urlSegura(url)}" target="_blank" rel="noopener"><img src="${urlSegura(url)}" style="width:56px;height:56px;object-fit:cover;border-radius:6px;margin:4px 4px 0 0;"></a>` : '';
   const fotosCliente = (s.disputaFotos || []).map(fotoImg).join('');
   const fotosTecnico = (s.disputaFotosTecnico || []).map(fotoImg).join('');
 
@@ -627,6 +633,9 @@ async function verSolicitud(id) {
       <div class="kv-row"><span class="k">Pagos</span><span>${(s.pagos || []).map(p => `${esc(p.tipo)}: ${fmtMonto(p.monto)} (${esc(p.estado)})`).join(', ') || '—'}</span></div>
       <div class="kv-row"><span class="k">Rating cliente→técnico</span><span>${s.rating?.estrellasCliente ?? '—'}</span></div>
       <div class="kv-row"><span class="k">Rating técnico→cliente</span><span>${s.rating?.estrellasTecnico ?? '—'}</span></div>
+      <div class="kv-row"><span class="k">Fotos del problema</span><span>${galeriaFotos(s.fotosProblema)}</span></div>
+      <div class="kv-row"><span class="k">Fotos del trabajo</span><span>${galeriaFotos(s.fotosTrabajo)}</span></div>
+      <div class="kv-row"><span class="k">Fotos de cierre</span><span>${galeriaFotos(s.fotosCierre)}</span></div>
       <div class="kv-row"><span class="k">Creada</span><span>${fmtFecha(s.createdAt)}</span></div>
     `);
   } catch (e) {

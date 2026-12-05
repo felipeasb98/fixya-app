@@ -2436,9 +2436,66 @@ function _crearInputFoto(handler) {
 }
 
 // ── Sistema de galería de fotos dinámica ─────────────────────
+// Cada foto se sube al backend apenas se toma (Postgres, GET /api/fotos/:id).
+// _fotosGuardadas: dataUrl local para la vista previa.
+// _urlsGaleria: URL en el backend, la que se envía al crear la solicitud.
+// En localStorage solo se guardan las URLs (las imágenes enteras agotaban la cuota).
 var _fotosGuardadas = [];
+var _urlsGaleria = [];
+var _subidasGaleria = [];
+var _archivosGaleria = [];
+var _slotsGaleria = [];
 
-function _agregarFotoAGaleria(dataUrl) {
+function _guardarUrlsGaleria() {
+  var urls = _urlsGaleria.filter(function(u, i) { return u && _fotosGuardadas[i]; });
+  try { localStorage.setItem('fx_fotos_solicitud', JSON.stringify(urls)); } catch(e) {}
+}
+
+function _subirFotoGaleria(idx) {
+  var slot = _slotsGaleria[idx];
+  var badge = slot ? slot.querySelector('.foto-estado') : null;
+  if (badge) badge.textContent = '⏳';
+  var fuente = _archivosGaleria[idx]
+    ? Promise.resolve(_archivosGaleria[idx])
+    : fetch(_fotosGuardadas[idx]).then(function(r) { return r.blob(); });
+  var p = fuente
+    .then(function(f) { return subirFoto(f, 'problema'); })
+    .then(function(url) {
+      if (_fotosGuardadas[idx]) { _urlsGaleria[idx] = url; _guardarUrlsGaleria(); }
+      if (badge) badge.remove();
+      return url;
+    })
+    .catch(function(e) {
+      console.warn('[FixYa] no se pudo subir la foto', e);
+      if (badge) { badge.textContent = '⚠️'; badge.title = 'No se pudo subir — se reintentará al continuar'; }
+      return null;
+    });
+  _subidasGaleria[idx] = p;
+  return p;
+}
+
+// Espera las subidas pendientes y reintenta una vez las que fallaron.
+// Devuelve las URLs de las fotos que siguen en la galería.
+async function fotosProblemaSubidas() {
+  await Promise.all(_subidasGaleria.filter(Boolean));
+  for (var i = 0; i < _fotosGuardadas.length; i++) {
+    if (_fotosGuardadas[i] && !_urlsGaleria[i]) await _subirFotoGaleria(i);
+  }
+  return _urlsGaleria.filter(function(u, i) { return u && _fotosGuardadas[i]; });
+}
+
+// Vacía la galería después de crear la solicitud (si no, la siguiente
+// solicitud arrastraba las fotos de la anterior).
+function _resetGaleriaFotos() {
+  _fotosGuardadas = []; _urlsGaleria = []; _subidasGaleria = []; _archivosGaleria = []; _slotsGaleria = [];
+  var scroll = document.getElementById('fotos-scroll');
+  if (scroll) Array.from(scroll.children).forEach(function(c) { if (c.id !== 'btn-agregar-foto') c.remove(); });
+  if (typeof FotosCapturadas !== 'undefined') FotosCapturadas.solicitud = [];
+  if (typeof Solicitud !== 'undefined') Solicitud.fotosProblema = [];
+  try { localStorage.removeItem('fx_fotos_solicitud'); } catch(e) {}
+}
+
+function _agregarFotoAGaleria(dataUrl, file) {
   var scroll = document.getElementById('fotos-scroll');
   var btnAgregar = document.getElementById('btn-agregar-foto');
   var fotoOk = document.getElementById('foto-ok');
@@ -2468,6 +2525,14 @@ function _agregarFotoAGaleria(dataUrl) {
   delBtn.onclick = function() { _eliminarFotoDeGaleria(capturedIdx, slot); };
   slot.appendChild(delBtn);
 
+  // Estado de subida (⏳ subiendo / ⚠️ falló); se quita al terminar bien
+  var estado = document.createElement('div');
+  estado.className = 'foto-estado';
+  estado.style.cssText = 'position:absolute;bottom:3px;left:3px;font-size:13px;line-height:1;padding:2px 3px;border-radius:6px;background:rgba(0,0,0,.6);';
+  slot.appendChild(estado);
+  _archivosGaleria[idx] = file || null;
+  _slotsGaleria[idx] = slot;
+
   // Insertar ANTES del botón agregar
   scroll.insertBefore(slot, btnAgregar);
 
@@ -2483,10 +2548,10 @@ function _agregarFotoAGaleria(dataUrl) {
   var ts = new Date().toLocaleTimeString('es-CL', {hour:'2-digit', minute:'2-digit'});
   if (tsLabel) tsLabel.textContent = '✓ ' + _fotosGuardadas.filter(Boolean).length + ' foto(s) · ' + ts + ' hrs';
 
-  // Guardar
+  // Guardar (vista previa local) y subir al backend en segundo plano
   if (typeof FotosCapturadas !== 'undefined') FotosCapturadas.solicitud = _fotosGuardadas.filter(Boolean);
   if (typeof Solicitud !== 'undefined') Solicitud.fotosProblema = _fotosGuardadas.filter(Boolean);
-  try { localStorage.setItem('fx_fotos_solicitud', JSON.stringify(_fotosGuardadas.filter(Boolean))); } catch(e) {}
+  _subirFotoGaleria(idx);
 
   console.log('Foto agregada a galería, total:', _fotosGuardadas.filter(Boolean).length);
 
@@ -2496,6 +2561,7 @@ function _agregarFotoAGaleria(dataUrl) {
 
 function _eliminarFotoDeGaleria(idx, slotEl) {
   _fotosGuardadas[idx] = null;
+  _urlsGaleria[idx] = null;
   if (slotEl && slotEl.parentNode) slotEl.parentNode.removeChild(slotEl);
 
   var restantes = _fotosGuardadas.filter(Boolean);
@@ -2515,7 +2581,7 @@ function _eliminarFotoDeGaleria(idx, slotEl) {
 
   if (typeof FotosCapturadas !== 'undefined') FotosCapturadas.solicitud = restantes;
   if (typeof Solicitud !== 'undefined') Solicitud.fotosProblema = restantes;
-  try { localStorage.setItem('fx_fotos_solicitud', JSON.stringify(restantes)); } catch(e) {}
+  _guardarUrlsGaleria();
 }
 
 // Procesador principal — agrega foto a la galería
@@ -2569,7 +2635,7 @@ function eliminarFoto(slot) {
 
 function abrirFoto1() {
   _crearInputFoto(function(inp) {
-    if (inp && inp._dataUrl) _procesarFotoConDataUrl(inp._dataUrl);
+    if (inp && inp._dataUrl) _agregarFotoAGaleria(inp._dataUrl, inp.files && inp.files[0]);
   });
 }
 function abrirFoto2() {
@@ -2579,7 +2645,7 @@ function abrirFoto2() {
 }
 function abrirFotoExtra() {
   _crearInputFoto(function(inp) {
-    if (inp && inp._dataUrl) _agregarFotoAGaleria(inp._dataUrl);
+    if (inp && inp._dataUrl) _agregarFotoAGaleria(inp._dataUrl, inp.files && inp.files[0]);
   });
 }
 function abrirFotoMod() { _crearInputFoto(function(inp) { _handleFotoModReal(inp); });  }
@@ -5631,12 +5697,16 @@ async function subirFoto(file, tipo) {
   formData.append('foto', blob, 'foto.jpg');
   formData.append('tipo', tipo);
 
-  const token = Session.token();
-  const res = await fetch(API + '/upload/foto', {
+  const enviar = (tok) => fetch(API + '/upload/foto', {
     method: 'POST',
-    headers: token ? { 'Authorization': 'Bearer ' + token } : {},
+    headers: tok ? { 'Authorization': 'Bearer ' + tok } : {},
     body: formData,
   });
+  let res = await enviar(Session.token());
+  // Token vencido: renovar una vez y reintentar (como apiFetch)
+  if (res.status === 401 && localStorage.getItem('fx_refresh') && typeof _doRefresh === 'function') {
+    try { res = await enviar(await _doRefresh()); } catch {}
+  }
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -5824,7 +5894,16 @@ async function irATecnicos() {
     fechaAgendadaISO = ini.toISOString();
   }
   const btn = document.getElementById('btn-ir-tecnicos');
-  if (btn) { btn.disabled = true; btn.textContent = 'Buscando técnicos...'; }
+  // Las fotos se suben al tomarlas; aquí se espera a que terminen (y se
+  // reintentan las que fallaron) para enviarlas con la solicitud.
+  if (btn) { btn.disabled = true; btn.textContent = 'Subiendo fotos...'; }
+  const fotosSubidas = typeof fotosProblemaSubidas === 'function' ? await fotosProblemaSubidas() : [];
+  if (!fotosSubidas.length) {
+    showError('No se pudo subir la foto. Revisa tu conexión e inténtalo de nuevo.');
+    if (btn) { btn.disabled = false; btn.style.opacity = '1'; btn.textContent = 'Ver técnicos disponibles →'; }
+    return;
+  }
+  if (btn) btn.textContent = 'Buscando técnicos...';
   try {
     const urgencia = modo === 'emer' || modo === 'emergencia' ? 'emergencia' : 'normal';
     const urgMult = urgencia === 'emergencia' ? 1.5 : 1.0;
@@ -5852,17 +5931,12 @@ async function irATecnicos() {
         agendado: esAgenda,
         fechaAgendada: fechaAgendadaISO,
         bloqueHorario: esAgenda ? schedBloque : null,
-        fotosProblema: [],
+        fotosProblema: fotosSubidas,
       }),
     });
 
     Solicitud.id = data.solicitud.id;
     window._lastTotal = total; // fallback para elegirTecnico
-
-    // Fotos ya están guardadas en fx_fotos_solicitud — NO duplicar en fx_solicitud_activa
-    // (guardar las imágenes base64 dos veces agota la cuota de localStorage)
-    let _fotosParaGuardar = [];
-    try { _fotosParaGuardar = JSON.parse(localStorage.getItem('fx_fotos_solicitud') || '[]').filter(Boolean); } catch {}
 
     localStorage.setItem('fx_solicitud_activa', JSON.stringify({
       id: data.solicitud.id,
@@ -5876,9 +5950,11 @@ async function irATecnicos() {
       fechaAgendada: esAgenda ? schedFechaCompleta : null,
       bloqueAgendado: esAgenda ? schedBloque : null,
       fotosProblema: [],
-      tieneFotos: _fotosParaGuardar.length,
+      tieneFotos: fotosSubidas.length,
     }));
 
+    // La solicitud ya lleva sus fotos: vaciar la galería para la próxima
+    if (typeof _resetGaleriaFotos === 'function') _resetGaleriaFotos();
     fotoSolSubida = false;
     const fp = document.getElementById('foto-preview');
     const fo = document.getElementById('foto-ok');

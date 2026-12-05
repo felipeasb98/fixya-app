@@ -6389,6 +6389,7 @@ window.go = function(id) {
   }
   if (id === 'cli-verificar-mat') {
     setTimeout(() => { if (typeof renderMaterialesCli === 'function') renderMaterialesCli(); }, 50);
+    setTimeout(() => { if (typeof cargarFotoMaterialesCli === 'function') cargarFotoMaterialesCli(); }, 50);
   }
   if (id === 'cli-reporte-faltante') {
     setTimeout(() => { if (typeof renderMaterialesFaltante === 'function') renderMaterialesFaltante(); }, 50);
@@ -6756,21 +6757,25 @@ async function tecConfirmarLlegadaConFoto() {
   if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
 
   try {
-    // Subir la foto al backend
+    // Subir la foto al backend (un reintento). Sin foto subida no se sigue: el
+    // cliente la necesita en su teléfono para verificar los materiales (antes
+    // se seguía con una copia base64 que solo existía en el teléfono del técnico).
     let fotoUrl = null;
-    try {
-      fotoUrl = await subirFoto(_tecBoleta, 'materiales');
-    } catch {
-      // Si falla la subida, continuar igual con base64 local
-      fotoUrl = document.getElementById('tec-boleta-img')?.src || null;
+    try { fotoUrl = await subirFoto(_tecBoleta, 'materiales'); }
+    catch { try { fotoUrl = await subirFoto(_tecBoleta, 'materiales'); } catch {} }
+    if (!fotoUrl) {
+      showError('No se pudo subir la foto. Revisa tu conexión e inténtalo de nuevo.');
+      if (btn) { btn.disabled = false; btn.textContent = '✅ Confirmar llegada al cliente →'; }
+      return;
     }
 
-    // Guardar url en localStorage para que el cliente la vea
     const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
     localStorage.setItem('fx_solicitud_activa', JSON.stringify({ ...sol, fotoMateriales: fotoUrl }));
 
-    // Registrar llegada en el backend → dispara notif:trabajo_iniciado al cliente
-    await cambiarEstado('inicio-trabajo');
+    // Registrar llegada en el backend con la foto → la guarda y la manda al
+    // cliente en notif:trabajo_iniciado
+    const r = await cambiarEstado('inicio-trabajo', 'PATCH', { fotoMateriales: fotoUrl });
+    if (!r) { if (btn) { btn.disabled = false; btn.textContent = '✅ Confirmar llegada al cliente →'; } return; }
 
     showSuccess('✅ Cliente notificado. Tiene 10 min para verificar.');
     go('tec-en-trabajo');
@@ -7079,6 +7084,23 @@ function marcarTodosTecMats() {
   const btnSubir = document.getElementById('btn-tec-subir-boleta');
   if (btnSubir) btnSubir.style.opacity = '1';
   showSuccess('Todos los materiales marcados');
+}
+
+// Cliente: foto de los materiales del técnico, desde el backend (la última de
+// fotosTrabajo). Así se ve aunque la notificación en vivo no haya llegado.
+async function cargarFotoMaterialesCli() {
+  const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+  if (!sol.id) return;
+  try {
+    const s = (await apiFetch('/solicitudes/' + sol.id))?.solicitud;
+    const fotos = (s && s.fotosTrabajo) || [];
+    const url = fotos.length ? fotos[fotos.length - 1] : null;
+    if (!url || !_urlSegura(url)) return;
+    const img = document.getElementById('cli-boleta-foto');
+    const ph  = document.getElementById('cli-boleta-placeholder');
+    if (img) { img.src = url; img.style.display = 'block'; }
+    if (ph) ph.style.display = 'none';
+  } catch {}
 }
 
 async function confMats() {

@@ -5035,6 +5035,15 @@ let _geocoderService = null;
 let _dirSeleccionada = null; // { address, lat, lng }
 let _buscarTimeout = null;
 
+// Comuna desde un resultado de Google: en Chile es administrative_area_level_3
+// ("Ñuñoa", "Providencia"); "locality" suele decir "Santiago" para todo el Gran Santiago.
+function _comunaDeResultado(r) {
+  const comps = (r && r.address_components) || [];
+  const c = comps.find(x => x.types.includes('administrative_area_level_3'))
+         || comps.find(x => x.types.includes('locality'));
+  return c ? c.long_name : null;
+}
+
 // Inicializar servicios de Places cuando cargue Maps
 function initPlacesServices() {
   if (typeof google === 'undefined') return;
@@ -5091,7 +5100,7 @@ function seleccionarSugerencia(placeId, description) {
     _geocoderService.geocode({ placeId }, (results, status) => {
       if (status !== 'OK' || !results[0]) return;
       const loc = results[0].geometry.location;
-      _dirSeleccionada = { address: description, lat: loc.lat(), lng: loc.lng() };
+      _dirSeleccionada = { address: description, lat: loc.lat(), lng: loc.lng(), comuna: _comunaDeResultado(results[0]) };
       const input = document.getElementById('dir-input');
       if (input) input.value = description;
       // Mostrar confirmación
@@ -5117,8 +5126,14 @@ function usarUbicacionActual() {
       if (!_geocoderService) return;
       const latlng = { lat: pos.coords.latitude, lng: pos.coords.longitude };
       _geocoderService.geocode({ location: latlng }, (results, status) => {
-        const addr = (status === 'OK' && results[0]) ? results[0].formatted_address : 'Ubicación actual';
-        _dirSeleccionada = { address: addr, lat: latlng.lat, lng: latlng.lng };
+        // Sin dirección real no se continúa: antes se guardaba "Ubicación actual"
+        // y el técnico recibía eso como dirección.
+        if (status !== 'OK' || !results || !results[0]) {
+          showError('No pudimos identificar tu dirección. Escríbela en el buscador.');
+          return;
+        }
+        const addr = results[0].formatted_address;
+        _dirSeleccionada = { address: addr, lat: latlng.lat, lng: latlng.lng, comuna: _comunaDeResultado(results[0]) };
         const input = document.getElementById('dir-input');
         if (input) input.value = addr;
         const conf = document.getElementById('dir-confirmada');
@@ -5147,6 +5162,7 @@ function confirmarDireccion() {
   Solicitud.latitud = _dirSeleccionada.lat;
   Solicitud.longitud = _dirSeleccionada.lng;
   Solicitud.direccion = _dirSeleccionada.address;
+  Solicitud.comuna = _dirSeleccionada.comuna || null;
   const depto = document.getElementById('dir-depto')?.value?.trim();
   if (depto) Solicitud.direccion += ', ' + depto;
 
@@ -5154,7 +5170,7 @@ function confirmarDireccion() {
   const guardar = document.getElementById('dir-guardar-check')?.checked;
   if (guardar) {
     const apodo = document.getElementById('dir-apodo')?.value?.trim() || _dirSeleccionada.address.split(',')[0];
-    guardarFavorita({ apodo, address: _dirSeleccionada.address, lat: _dirSeleccionada.lat, lng: _dirSeleccionada.lng });
+    guardarFavorita({ apodo, address: _dirSeleccionada.address, lat: _dirSeleccionada.lat, lng: _dirSeleccionada.lng, comuna: _dirSeleccionada.comuna || null });
   }
 
   // Resetear para próxima vez
@@ -5207,7 +5223,7 @@ function usarFavorita(idx) {
   const favs = getFavoritas();
   const f = favs[idx];
   if (!f) return;
-  _dirSeleccionada = { address: f.address, lat: f.lat, lng: f.lng };
+  _dirSeleccionada = { address: f.address, lat: f.lat, lng: f.lng, comuna: f.comuna || null };
   const input = document.getElementById('dir-input');
   if (input) input.value = f.address;
   const conf = document.getElementById('dir-confirmada');

@@ -3774,23 +3774,35 @@ const Session = {
 };
 
 // ── Fetch autenticado con auto-refresh de token ───────────────
-let _refreshing = false;
-let _refreshQueue = [];
-
+// Si el refresh falla, `sesionInvalida` dice si el servidor rechazó la sesión
+// (token vencido/inválido → hay que volver a ingresar) o si fue otra cosa (sin
+// conexión, límite de consultas, error del servidor → la sesión se conserva).
 async function _doRefresh() {
   const refreshToken = localStorage.getItem('fx_refresh');
-  if (!refreshToken) throw new Error('Sin refresh token');
+  if (!refreshToken) { const e = new Error('Sin refresh token'); e.sesionInvalida = true; throw e; }
   const res = await fetch(API + '/auth/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refreshToken }),
   });
-  if (!res.ok) throw new Error('Refresh fallido');
+  if (!res.ok) {
+    const e = new Error('Refresh fallido');
+    e.status = res.status;
+    e.sesionInvalida = [400, 401, 403].includes(res.status);
+    throw e;
+  }
   const data = await res.json();
   // El backend devuelve accessToken y refreshToken nuevos
   localStorage.setItem('fx_token', data.accessToken);
   if (data.refreshToken) localStorage.setItem('fx_refresh', data.refreshToken);
   return data.accessToken;
+}
+
+// Un solo refresh en curso a la vez: las peticiones simultáneas comparten el mismo
+let _refreshEnCurso = null;
+function _refrescarUnaVez() {
+  if (!_refreshEnCurso) _refreshEnCurso = _doRefresh().finally(() => { _refreshEnCurso = null; });
+  return _refreshEnCurso;
 }
 
 async function apiFetch(path, options = {}) {
@@ -3803,43 +3815,28 @@ async function apiFetch(path, options = {}) {
   let res = await makeReq(Session.token());
   const data = await res.json().catch(() => ({}));
 
-  // Si el token expiró, intentar refresh automático una sola vez
+  // Si el token expiró, renovarlo automáticamente una vez y reintentar
   if (res.status === 401 && localStorage.getItem('fx_refresh')) {
+    let newToken;
     try {
-      // Cola de requests paralelos: solo uno hace el refresh
-      if (_refreshing) {
-        await new Promise((resolve, reject) => _refreshQueue.push({ resolve, reject }));
-      } else {
-        _refreshing = true;
-        try {
-          const newToken = await _doRefresh();
-          _refreshQueue.forEach(p => p.resolve());
-          _refreshQueue = [];
-          _refreshing = false;
-          // Reintentar la request original con token nuevo
-          res = await makeReq(newToken);
-          const data2 = await res.json().catch(() => ({}));
-          if (!res.ok) throw { status: res.status, message: data2.error || 'Error en la solicitud' };
-          return data2;
-        } catch (e) {
-          _refreshQueue.forEach(p => p.reject(e));
-          _refreshQueue = [];
-          _refreshing = false;
-          // Refresh falló → limpiar sesión y pedir re-login
-          Session.clear();
-          mostrarModalLogin('Tu sesión expiró. Vuelve a ingresar.');
-          throw { status: 401, message: 'Sesión expirada. Ingresa nuevamente.' };
-        }
-      }
-      // Si estaba en cola, reintentar
-      res = await makeReq(Session.token());
-      const data3 = await res.json().catch(() => ({}));
-      if (!res.ok) throw { status: res.status, message: data3.error || 'Error en la solicitud' };
-      return data3;
+      newToken = await _refrescarUnaVez();
     } catch (e) {
-      if (e.status) throw e;
-      throw { status: 401, message: 'Sesión expirada. Ingresa nuevamente.' };
+      // La sesión solo se cierra si el servidor la rechazó. Antes se cerraba
+      // ante cualquier falla (sin señal, límite de consultas, error 500) y el
+      // usuario tenía que volver a ingresar su contraseña.
+      if (e && e.sesionInvalida) {
+        Session.clear();
+        mostrarModalLogin('Tu sesión expiró. Vuelve a ingresar.');
+        throw { status: 401, message: 'Sesión expirada. Ingresa nuevamente.' };
+      }
+      throw { status: 0, message: 'Sin conexión con el servidor. Intenta de nuevo.' };
     }
+    // Reintentar con el token nuevo. Un error aquí (404, 500…) es de la
+    // petición, no de la sesión: antes también cerraba la sesión.
+    res = await makeReq(newToken);
+    const data2 = await res.json().catch(() => ({}));
+    if (!res.ok) throw { status: res.status, message: data2.error || 'Error en la solicitud' };
+    return data2;
   }
 
   if (!res.ok) throw { status: res.status, message: data.error || 'Error en la solicitud' };
@@ -5354,14 +5351,20 @@ function conectarSocketCliente() {
       if (esTokenError && localStorage.getItem('fx_refresh')) {
         try {
           console.log('[FixYa] Refrescando token para socket cliente...');
-          await _doRefresh();
+          await _refrescarUnaVez();
           try { socket.disconnect(); } catch {}
           window._fixya_socket = null;
           setTimeout(conectarSocketCliente, 300);
           console.log('[FixYa] Socket cliente reconectando con token nuevo');
-        } catch {
-          console.warn('[FixYa] Refresh fallido cliente — sesión expirada');
-          mostrarModalLogin();
+        } catch (e) {
+          // Solo pedir ingresar de nuevo si el servidor rechazó la sesión;
+          // sin conexión, reintentar más tarde sin molestar al usuario.
+          if (e && e.sesionInvalida) {
+            console.warn('[FixYa] Refresh rechazado (cliente) — sesión expirada');
+            mostrarModalLogin();
+          } else {
+            setTimeout(() => { if (!window._fixya_socket?.connected) conectarSocketCliente(); }, 5000);
+          }
         }
       } else {
         setTimeout(() => {
@@ -5485,15 +5488,21 @@ function conectarSocket() {
       if (esTokenError && localStorage.getItem('fx_refresh')) {
         try {
           console.log('[FixYa] Refrescando token para socket tecnico...');
-          const newToken = await _doRefresh();
+          await _refrescarUnaVez();
           // Desconectar instancia vieja y crear nueva con token fresco
           try { socket.disconnect(); } catch {}
           window._fixya_socket = null;
           setTimeout(conectarSocket, 300); // reconectar con token nuevo del localStorage
           console.log('[FixYa] Socket tecnico reconectando con token nuevo');
-        } catch {
-          console.warn('[FixYa] Refresh fallido — sesión expirada');
-          mostrarModalLogin();
+        } catch (e) {
+          // Solo pedir ingresar de nuevo si el servidor rechazó la sesión;
+          // sin conexión, reintentar más tarde sin molestar al técnico.
+          if (e && e.sesionInvalida) {
+            console.warn('[FixYa] Refresh rechazado (técnico) — sesión expirada');
+            mostrarModalLogin();
+          } else {
+            setTimeout(() => { if (!window._fixya_socket?.connected) conectarSocket(); }, 5000);
+          }
         }
       } else {
         // Error no relacionado con token — reintentar en 5s
@@ -5705,7 +5714,7 @@ async function subirFoto(file, tipo) {
   let res = await enviar(Session.token());
   // Token vencido: renovar una vez y reintentar (como apiFetch)
   if (res.status === 401 && localStorage.getItem('fx_refresh') && typeof _doRefresh === 'function') {
-    try { res = await enviar(await _doRefresh()); } catch {}
+    try { res = await enviar(await _refrescarUnaVez()); } catch {}
   }
 
   if (!res.ok) {

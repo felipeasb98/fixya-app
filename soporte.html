@@ -713,7 +713,13 @@ async function cargarSolicitudes() {
 
 async function verSolicitud(id) {
   try {
-    const { solicitud: s } = await apiFetch('/soporte/solicitudes/' + id);
+    const { solicitud: s, chat = [] } = await apiFetch('/soporte/solicitudes/' + id);
+    // Chat entre cliente y técnico: evidencia para disputas
+    const chatHtml = chat.length ? `
+      <div class="meta" style="margin-top:12px;font-weight:700;">Chat del trabajo (${chat.length})</div>
+      <div style="max-height:170px;overflow-y:auto;margin-top:6px;">
+        ${chat.map(m => `<div style="font-size:12px;margin-bottom:5px;"><b>${m.autorRol === 'tecnico' ? 'Técnico' : 'Cliente'}</b> · <span style="opacity:.6;">${fmtFecha(m.createdAt)}</span><br><span style="white-space:pre-wrap;word-break:break-word;">${esc(m.texto)}</span></div>`).join('')}
+      </div>` : '';
     abrirModal(`
       <h3>${esc(s.codigo)} — ${esc(s.trabajo)} <button class="modal-close" onclick="cerrarModal()">✕</button></h3>
       <div class="kv-row"><span class="k">Estado</span><span>${esc(s.estado)}</span></div>
@@ -734,6 +740,7 @@ async function verSolicitud(id) {
       <div class="kv-row"><span class="k">Fotos del trabajo</span><span>${galeriaFotos(s.fotosTrabajo)}</span></div>
       <div class="kv-row"><span class="k">Fotos de cierre</span><span>${galeriaFotos(s.fotosCierre)}</span></div>
       <div class="kv-row"><span class="k">Creada</span><span>${fmtFecha(s.createdAt)}</span></div>
+      ${chatHtml}
     `);
   } catch (e) {
     alert('Error: ' + e.message);

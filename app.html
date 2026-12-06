@@ -5747,6 +5747,8 @@ function conectarSocketCliente() {
       setTimeout(() => go('cli-rating'), 800);
     });
 
+    // Chat con el técnico (antes registrarSocketChat nunca se llamaba y no se escuchaban mensajes)
+    if (typeof registrarSocketChat === 'function') registrarSocketChat(socket);
     window._fixya_socket = socket;
   } catch {}
 }
@@ -5930,6 +5932,8 @@ function conectarSocket() {
       go('tec-rating');
     });
 
+    // Chat con el cliente
+    if (typeof registrarSocketChat === 'function') registrarSocketChat(socket);
     window._fixya_socket = socket;
   }
 }
@@ -7683,20 +7687,32 @@ async function omitirCalificacionCliente() {
 let _chatMensajes = [];
 let _chatSolicitudId = null;
 
-function abrirChatTrabajo() {
+async function abrirChatTrabajo() {
   const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+  if (_chatSolicitudId !== sol.id) _chatMensajes = []; // otro trabajo: no arrastrar mensajes
   _chatSolicitudId = sol.id;
   const titulo = document.getElementById('chat-titulo');
   if (titulo) titulo.textContent = Session.rol() === 'tecnico' ? 'Chat con el cliente' : 'Chat con el técnico';
   renderizarMensajesChat();
   go('chat-trabajo');
+  // Historial guardado en el servidor (para no perder la conversación al reabrir o cambiar de teléfono)
+  if (_chatSolicitudId) {
+    try {
+      const r = await apiFetch('/solicitudes/' + _chatSolicitudId + '/chat');
+      if (r.mensajes && _chatSolicitudId === sol.id) { _chatMensajes = r.mensajes; renderizarMensajesChat(); }
+    } catch (e) { console.warn('[FixYa] no se pudo cargar el historial del chat', e); }
+  }
 }
 
 function renderizarMensajesChat() {
   const cont = document.getElementById('chat-mensajes');
   const empty = document.getElementById('chat-empty');
   if (!cont) return;
-  if (_chatMensajes.length === 0) { if (empty) empty.style.display = ''; return; }
+  if (_chatMensajes.length === 0) {
+    Array.from(cont.children).forEach(c => { if (c.id !== 'chat-empty') c.remove(); });
+    if (empty) empty.style.display = '';
+    return;
+  }
   if (empty) empty.style.display = 'none';
   const miRol = Session.rol();
   Array.from(cont.children).forEach(c => { if (c.id !== 'chat-empty') c.remove(); });
@@ -7716,11 +7732,19 @@ async function enviarMensajeChat() {
   const texto = input?.value?.trim();
   if (!texto) return;
   input.value = ''; input.style.height = 'auto';
+  const socket = window._fixya_socket;
+  if (!socket || !socket.connected || !_chatSolicitudId) { showError('Sin conexión. Reintenta en unos segundos.'); input.value = texto; return; }
   const msj = { texto, autorRol: Session.rol(), creadoAt: new Date().toISOString() };
   _chatMensajes.push(msj);
   renderizarMensajesChat();
-  const socket = window._fixya_socket;
-  if (socket && _chatSolicitudId) socket.emit('chat:mensaje', { solicitudId: _chatSolicitudId, texto, autorRol: Session.rol() });
+  // El servidor confirma (ack): si rechaza el mensaje (p. ej. trabajo sin pago) se quita y se avisa
+  socket.timeout(8000).emit('chat:mensaje', { solicitudId: _chatSolicitudId, texto }, (errTimeout, r) => {
+    if (errTimeout || !r || !r.ok) {
+      const i = _chatMensajes.indexOf(msj); if (i >= 0) _chatMensajes.splice(i, 1);
+      renderizarMensajesChat();
+      showError((r && r.error) || 'No se pudo enviar el mensaje');
+    }
+  });
 }
 
 function registrarSocketChat(socket) {

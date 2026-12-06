@@ -729,10 +729,10 @@ textarea.inp{resize:none;}
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
     <div>
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:2px;">
-        <div class="ttl" style="font-size:19px;">Hola, Carlos 👋</div>
+        <div class="ttl" id="tec-home-saludo" style="font-size:19px;">Hola 👋</div>
         <span onclick="go('s0')" style="font-size:11px;color:var(--muted);cursor:pointer;padding:3px 8px;border-radius:99px;border:.5px solid var(--border);transition:all .15s;">← Salir</span>
       </div>
-      <div style="font-size:12px;color:var(--muted);">Gasfitero · <span id="tec-home-rating">4.9⭐</span> · <span id="tec-home-trabajos">127</span> trabajos</div>
+      <div style="font-size:12px;color:var(--muted);">Técnico · <span id="tec-home-rating">4.9⭐</span> · <span id="tec-home-trabajos">127</span> trabajos</div>
     </div>
     <div style="position:relative;cursor:pointer;" onclick="go('tec-notif')"><div style="font-size:26px;">🔔</div><div id="tec-notif-badge" style="position:absolute;top:-2px;right:-2px;width:13px;height:13px;background:var(--red);border-radius:50%;font-size:8px;font-weight:700;display:none;align-items:center;justify-content:center;">0</div></div>
   </div>
@@ -3826,8 +3826,19 @@ calcPintura();
 const API = 'https://fixya-backend-production.up.railway.app/api';
 
 // ── Gestión de sesión (localStorage) ─────────────────────────
+// Datos guardados en el teléfono que pertenecen a UNA persona. Si entra otra cuenta en el mismo
+// navegador no deben heredarse (antes un técnico nuevo veía las notificaciones, la solicitud
+// activa y las direcciones favoritas de quien había usado la app antes).
+const FX_DATOS_USUARIO = ['fx_notif_tec', 'fx_notif_cli', 'fx_solicitud_activa', 'fx_fotos_solicitud', 'fx_tec_viendo', 'fx_tec_rechazados', 'fx_dir_favoritas'];
+
 const Session = {
   save(data) {
+    // Si es otra persona (o no sabemos quién fue la última), se descartan los datos de la anterior
+    const nuevoId = data.perfil && data.perfil.id;
+    if (nuevoId && localStorage.getItem('fx_ultimo_usuario') !== nuevoId) {
+      FX_DATOS_USUARIO.forEach(k => localStorage.removeItem(k));
+    }
+    if (nuevoId) localStorage.setItem('fx_ultimo_usuario', nuevoId);
     localStorage.setItem('fx_token',   data.accessToken);
     localStorage.setItem('fx_refresh', data.refreshToken);
     localStorage.setItem('fx_rol',     data.rol);
@@ -3843,6 +3854,16 @@ const Session = {
   },
   existe() { return !!localStorage.getItem('fx_token'); },
 };
+
+// Persona cuya sesión cargó esta página. Si después entra OTRA cuenta sin recargar, la pantalla
+// aún tiene los datos de la anterior (trabajos recientes, contadores…): se recarga la app.
+window._uidPagina = (Session.perfil() || {}).id || null;
+function _cambioDePersona(id) {
+  const otra = !!(window._uidPagina && id && window._uidPagina !== id);
+  if (id) window._uidPagina = id;
+  if (otra) { location.reload(); return true; }
+  return false;
+}
 
 // ── Fetch autenticado con auto-refresh de token ───────────────
 // Si el refresh falla, `sesionInvalida` dice si el servidor rechazó la sesión
@@ -4093,6 +4114,7 @@ function actualizarUIConPerfil() {
     const corto = partes[0] + (partes[1] ? ' ' + partes[1][0].toUpperCase() + '.' : '');
     const poner = (id, txt) => { const e = document.getElementById(id); if (e) e.textContent = txt; };
     poner('cli-home-saludo', 'Hola, ' + partes[0] + ' 👋');
+    poner('tec-home-saludo', 'Hola, ' + partes[0] + ' 👋');
     poner('cli-home-status', '🏠 ' + corto);
     poner('tec-home-status', '👷 ' + corto + (perfil.ratingPromedio !== undefined ? ' ⭐' + parseFloat(perfil.ratingPromedio || 0).toFixed(1) : ''));
   }
@@ -4164,6 +4186,7 @@ async function submitLogin(rol) {
     });
 
     Session.save(data);
+    if (_cambioDePersona(data.perfil && data.perfil.id)) return;
     document.getElementById('login-modal-overlay')?.remove();
     actualizarUIConPerfil();
     showSuccess('Bienvenido, ' + data.perfil.nombre.split(' ')[0] + ' 👋');
@@ -4330,6 +4353,7 @@ async function submitRegUser() {
     // antes se guardaba fx_rol="undefined" y fx_perfil="undefined" y el cliente nuevo
     // quedaba sin nombre ni rol.
     Session.save({ accessToken: data.accessToken, refreshToken: data.refreshToken, rol: 'usuario', perfil: data.usuario });
+    if (_cambioDePersona(data.usuario && data.usuario.id)) return;
     actualizarUIConPerfil();
     showSuccess('Cuenta creada. Bienvenida 🎉');
     go('cli-home');

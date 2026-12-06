@@ -652,7 +652,7 @@ async function cargarTecnicos() {
     if (!tecnicos.length) { el.innerHTML = '<div class="empty-msg">Sin técnicos registrados.</div>'; return; }
     el.innerHTML = `
       <div class="table-wrap"><table><thead><tr>
-        <th>Nombre</th><th>Rubros</th><th>Activo</th><th>Disponible</th><th>Comisión</th><th>Rating</th><th>Trabajos</th><th>SEC</th>
+        <th>Nombre</th><th>Rubros</th><th>Activo</th><th>Disponible</th><th>Comisión</th><th>Rating</th><th>Trabajos</th><th>SEC</th><th>Cuenta</th>
       </tr></thead><tbody>
         ${tecnicos.map(t => `
           <tr>
@@ -664,12 +664,34 @@ async function cargarTecnicos() {
             <td>${t.ratingPromedio?.toFixed(1) ?? '—'} (${t.totalRatings})</td>
             <td>${t.trabajosCompletados}</td>
             <td>${t.secVerificado ? '<span class="pill pill-green">Verificado</span>' : '<span class="pill pill-muted">No</span>'}</td>
+            <td>${!t.cuentaRegistrada ? '<span class="pill pill-red">Sin cuenta</span>'
+              : (Session.perfil().esAdmin ? `<button class="btn-ghost" onclick="verCuentaTecnico('${t.id}')">Ver datos</button>` : '<span class="pill pill-green">Registrada</span>')}</td>
           </tr>
         `).join('')}
       </tbody></table></div>
     `;
   } catch (e) {
     el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
+  }
+}
+
+// Solo administradores: datos de la cuenta donde transferirle sus pagos al técnico
+// (el servidor deja constancia de cada consulta)
+async function verCuentaTecnico(id) {
+  try {
+    const { titular, cuenta } = await apiFetch('/soporte/tecnicos/' + id + '/cuenta');
+    abrirModal(`
+      <h3>Cuenta bancaria <button class="modal-close" onclick="cerrarModal()">✕</button></h3>
+      <div class="kv-row"><span class="k">Titular</span><span>${esc(titular.nombre)}</span></div>
+      <div class="kv-row"><span class="k">RUT</span><span>${esc(titular.rut)}</span></div>
+      <div class="kv-row"><span class="k">Banco</span><span>${esc(cuenta.banco)}</span></div>
+      <div class="kv-row"><span class="k">Tipo</span><span>${esc(cuenta.tipoCuenta)}</span></div>
+      <div class="kv-row"><span class="k">N° de cuenta</span><span style="font-family:monospace;">${esc(cuenta.numeroCuenta)}</span></div>
+      <div class="kv-row"><span class="k">Email comprobante</span><span>${esc(cuenta.emailBanco || titular.email)}</span></div>
+      <div class="meta" style="margin-top:10px;">Dato sensible: esta consulta queda registrada. Verifica que la cuenta esté a nombre del titular antes de transferir.</div>
+    `);
+  } catch (e) {
+    alert('Error: ' + e.message);
   }
 }
 

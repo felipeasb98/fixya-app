@@ -1056,7 +1056,7 @@ textarea.inp{resize:none;}
     </div>
 
     <div class="row" style="cursor:pointer;" onclick="go('tec-sec')"><span class="rl">Certificaciones</span><span class="rv rb">SEC vigente ›</span></div>
-    <div class="row" style="cursor:pointer;"><span class="rl">Cuenta bancaria</span><span class="rv">····4521 ›</span></div>
+    <div class="row" style="cursor:pointer;" onclick="abrirModalCuenta()"><span class="rl">Cuenta bancaria</span><span class="rv" id="tec-cuenta-display">Cargando ›</span></div>
     <div class="row" style="cursor:pointer;" onclick="toggleModo()"><span class="rl">Apariencia</span><span class="rv rb" id="modo-label-tec">🌙 Oscuro ›</span></div>
     <div class="row" style="cursor:pointer;" onclick="go('s0')"><span class="rl" style="color:var(--red);">Cerrar sesión</span></div>
   </div>
@@ -2698,6 +2698,7 @@ function go(id) {
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarTrabajosDisponibles === 'function') cargarTrabajosDisponibles(); }, 50);
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarMisTrabajos === 'function') cargarMisTrabajos(); }, 50);
   if (fullId === 's-tec-home' || fullId === 's-cli-home') setTimeout(() => { if (typeof revisarPush === 'function') revisarPush(); }, 800);
+  if (fullId === 's-tec-perfil' || fullId === 's-tec-pagos') setTimeout(() => { if (typeof cargarCuentaBancaria === 'function') cargarCuentaBancaria(); }, 100);
   if (fullId === 's-tec-pagos') setTimeout(() => { if (typeof cargarMisPagos === 'function') cargarMisPagos(); }, 50);
 }
 
@@ -4250,7 +4251,7 @@ async function submitRegUser() {
 
 // ── REGISTRO DE TÉCNICO ───────────────────────────────────────
 async function submitRegTec() {
-  const campos = ['rt-nombre','rt-rut','rt-tel','rt-email','rt-pass','rt-banco','rt-ncuenta'];
+  const campos = ['rt-nombre','rt-rut','rt-tel','rt-email','rt-pass','rt-banco','rt-tipo-cuenta','rt-ncuenta'];
   let ok = true;
   campos.forEach(id => {
     const el = document.getElementById(id);
@@ -5079,6 +5080,84 @@ async function cargarMisPagos() {
     }).join('');
   } catch {
     cont.innerHTML = '<div style="padding:14px 13px;font-size:12px;color:var(--muted);text-align:center;">No se pudo cargar.</div>';
+  }
+}
+
+// ── TÉCNICO — Cuenta bancaria para recibir sus pagos ──────────
+// El servidor guarda el número cifrado y a la app solo le devuelve los últimos
+// 4 dígitos. Mismas opciones que el formulario de registro (rt-banco / rt-tipo-cuenta).
+const BANCOS_CUENTA = ['Banco de Chile', 'Banco Santander', 'Banco BCI', 'Banco Estado', 'Banco Scotiabank', 'Banco Itaú', 'Banco Falabella', 'Banco Ripley', 'Mercado Pago', 'Otro'];
+const TIPOS_CUENTA_APP = ['Cuenta corriente', 'Cuenta vista', 'Cuenta RUT', 'Cuenta de ahorro'];
+let _cuentaBancaria; // undefined = aún sin cargar · null = sin cuenta · objeto = registrada
+
+async function cargarCuentaBancaria() {
+  if (Session.rol() !== 'tecnico') return;
+  try {
+    const r = await apiFetch('/tecnicos/perfil');
+    _cuentaBancaria = (r.tecnico && r.tecnico.cuentaBancaria) || null;
+  } catch { return; }
+  pintarCuentaBancaria();
+}
+
+function pintarCuentaBancaria() {
+  const el = document.getElementById('tec-cuenta-display');
+  if (el) el.textContent = _cuentaBancaria ? (_cuentaBancaria.banco + ' ····' + (_cuentaBancaria.ultimos4 || '') + ' ›') : 'Agregar ›';
+
+  // En "Pagos": recordatorio si todavía no tiene cuenta (sin cuenta no se le puede pagar)
+  const wrap = document.querySelector('#s-tec-pagos .wrap');
+  if (!wrap) return;
+  const previo = wrap.querySelector('.cuenta-aviso');
+  if (_cuentaBancaria === null && !previo) {
+    const card = document.createElement('div');
+    card.className = 'card cuenta-aviso';
+    card.style.cssText = 'margin-bottom:12px;padding:12px 13px;border-color:rgba(244,164,41,.35);';
+    card.innerHTML = '<div style="font-size:13px;font-weight:700;margin-bottom:3px;">🏦 Agrega tu cuenta bancaria</div>' +
+      '<div style="font-size:11px;color:var(--muted);margin-bottom:9px;">Sin una cuenta no podemos transferirte tus pagos.</div>' +
+      '<button class="btn btn-a btn-sm" style="width:100%;">Agregar cuenta →</button>';
+    card.querySelector('button').onclick = abrirModalCuenta;
+    wrap.insertBefore(card, wrap.children[1] || null);
+  } else if (_cuentaBancaria && previo) {
+    previo.remove();
+  }
+}
+
+function abrirModalCuenta() {
+  const c = _cuentaBancaria;
+  const estilo = 'width:100%;margin-bottom:10px;';
+  const opciones = (lista, sel) => lista.map(o => '<option' + (o === sel ? ' selected' : '') + '>' + _escHtml(o) + '</option>').join('');
+  _overlayAuth('modal-cuenta',
+    '<div style="font-size:18px;font-weight:800;margin-bottom:4px;">Cuenta bancaria</div>' +
+    '<div style="font-size:12px;color:var(--muted);margin-bottom:14px;">Aquí te transferimos tus pagos. Debe estar a tu nombre (RUT registrado).' +
+    (c ? '<br>Actual: <strong style="color:var(--text);">' + _escHtml(c.banco) + ' · ' + _escHtml(c.tipoCuenta) + ' ····' + _escHtml(c.ultimos4 || '') + '</strong>' : '') + '</div>' +
+    '<select id="cb-banco" class="inp" style="' + estilo + '"><option value="">Selecciona tu banco</option>' + opciones(BANCOS_CUENTA, c && c.banco) + '</select>' +
+    '<select id="cb-tipo" class="inp" style="' + estilo + '"><option value="">Tipo de cuenta</option>' + opciones(TIPOS_CUENTA_APP, c && c.tipoCuenta) + '</select>' +
+    '<input id="cb-numero" class="inp" type="text" inputmode="numeric" autocomplete="off" placeholder="' + (c ? 'Número completo para actualizar' : 'Número de cuenta') + '" style="' + estilo + '">' +
+    '<input id="cb-email" class="inp" type="email" placeholder="Email para el comprobante (opcional)" value="' + _escHtml((c && c.emailBanco) || '') + '" style="' + estilo + '">' +
+    '<div id="cb-error" style="font-size:12px;color:var(--red);min-height:16px;margin-bottom:8px;"></div>' +
+    '<button id="cb-guardar" class="btn btn-g" style="margin-bottom:8px;">Guardar cuenta</button>' +
+    '<button class="btn btn-ghost" onclick="document.getElementById(\'modal-cuenta\').remove()">Cancelar</button>');
+  document.getElementById('cb-guardar').onclick = guardarCuentaBancaria;
+}
+
+async function guardarCuentaBancaria() {
+  const v = (id) => (document.getElementById(id)?.value || '').trim();
+  const err = document.getElementById('cb-error');
+  const btn = document.getElementById('cb-guardar');
+  const banco = v('cb-banco'), tipoCuenta = v('cb-tipo'), numeroCuenta = v('cb-numero').replace(/\D/g, ''), emailBanco = v('cb-email');
+  if (!banco) { err.textContent = 'Selecciona tu banco'; return; }
+  if (!tipoCuenta) { err.textContent = 'Selecciona el tipo de cuenta'; return; }
+  if (numeroCuenta.length < 6 || numeroCuenta.length > 20) { err.textContent = 'El número de cuenta debe tener entre 6 y 20 dígitos'; return; }
+  err.textContent = '';
+  btn.disabled = true; btn.textContent = 'Guardando...';
+  try {
+    const r = await apiFetch('/tecnicos/cuenta-bancaria', { method: 'PUT', body: JSON.stringify({ banco, tipoCuenta, numeroCuenta, emailBanco }) });
+    _cuentaBancaria = r.cuentaBancaria;
+    pintarCuentaBancaria();
+    document.getElementById('modal-cuenta')?.remove();
+    showSuccess('🏦 Cuenta bancaria guardada');
+  } catch (e) {
+    err.textContent = e.message || 'No se pudo guardar la cuenta';
+    btn.disabled = false; btn.textContent = 'Guardar cuenta';
   }
 }
 

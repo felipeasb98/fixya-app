@@ -4326,7 +4326,10 @@ async function submitRegUser() {
       }),
     });
 
-    Session.save(data);
+    // La respuesta del registro trae `usuario` (no `rol` ni `perfil` como el login):
+    // antes se guardaba fx_rol="undefined" y fx_perfil="undefined" y el cliente nuevo
+    // quedaba sin nombre ni rol.
+    Session.save({ accessToken: data.accessToken, refreshToken: data.refreshToken, rol: 'usuario', perfil: data.usuario });
     actualizarUIConPerfil();
     showSuccess('Cuenta creada. Bienvenida 🎉');
     go('cli-home');

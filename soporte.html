@@ -836,7 +836,8 @@ async function cargarTecnicos() {
           <tr>
             <td>${esc(t.nombre)}<br><span style="color:var(--muted);font-size:11px;">${esc(t.email)}</span></td>
             <td>${esc((t.rubros || []).map(r => r.rubro.emoji + ' ' + r.rubro.nombre).join(', ') || '—')}</td>
-            <td>${t.activo ? '<span class="pill pill-green">Sí</span>' : '<span class="pill pill-red">No</span>'}</td>
+            <td>${t.activo ? '<span class="pill pill-green">Sí</span>'
+              : '<span class="pill pill-red">No</span>' + (Session.perfil().esAdmin ? `<br><button class="btn-ghost" style="margin-top:4px;" onclick="aprobarTecnico('${t.id}')">Aprobar registro</button>` : '')}</td>
             <td>${t.disponible ? '<span class="pill pill-green">Sí</span>' : '<span class="pill pill-muted">No</span>'}</td>
             <td>${t.comisionPct}%</td>
             <td>${t.ratingPromedio?.toFixed(1) ?? '—'} (${t.totalRatings})</td>
@@ -850,6 +851,18 @@ async function cargarTecnicos() {
     `;
   } catch (e) {
     el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
+  }
+}
+
+// Solo administradores: aprobar el registro de un técnico nuevo (queda inactivo y no
+// puede ingresar hasta que se apruebe)
+async function aprobarTecnico(id) {
+  if (!confirm('¿Aprobar el registro de este técnico?\n\nPodrá ingresar y tomar trabajos. Revisa antes sus datos y su cuenta bancaria.')) return;
+  try {
+    await apiFetch('/soporte/tecnicos/' + id + '/aprobar', { method: 'PATCH' });
+    cargarTecnicos();
+  } catch (e) {
+    alert('Error: ' + e.message);
   }
 }
 

@@ -120,6 +120,7 @@
     <div class="nav-item active" data-tab="dashboard" onclick="switchTab('dashboard')">Dashboard</div>
     <div class="nav-item" data-tab="tarifas" onclick="switchTab('tarifas')">Ajustes de tarifa <span class="nav-badge hidden" id="badge-tarifas"></span></div>
     <div class="nav-item" data-tab="disputas" onclick="switchTab('disputas')">Disputas <span class="nav-badge hidden" id="badge-disputas"></span></div>
+    <div class="nav-item" data-tab="mensajes" onclick="switchTab('mensajes')">Mensajes <span class="nav-badge hidden" id="badge-mensajes"></span></div>
     <div class="nav-item" data-tab="solicitudes" onclick="switchTab('solicitudes')">Solicitudes</div>
     <div class="nav-item" data-tab="tecnicos" onclick="switchTab('tecnicos')">Técnicos</div>
     <div class="nav-item" data-tab="usuarios" onclick="switchTab('usuarios')">Usuarios</div>
@@ -156,6 +157,17 @@
         <div class="subtab" data-sub="resueltas" onclick="switchDisputasSub('resueltas')">Resueltas</div>
       </div>
       <div id="disputas-list"><div class="loading-msg">Cargando…</div></div>
+    </div>
+
+    <!-- Mensajes de clientes y técnicos -->
+    <div id="tab-mensajes" class="tab-panel hidden">
+      <h1>Mensajes</h1>
+      <div class="subtabs">
+        <div class="subtab active" data-sub="pendientes" onclick="switchMensajesSub('pendientes')">Por responder</div>
+        <div class="subtab" data-sub="respondidos" onclick="switchMensajesSub('respondidos')">Respondidos</div>
+        <div class="subtab" data-sub="cerrados" onclick="switchMensajesSub('cerrados')">Cerrados</div>
+      </div>
+      <div id="mensajes-list"><div class="loading-msg">Cargando…</div></div>
     </div>
 
     <!-- Solicitudes -->
@@ -347,6 +359,7 @@ function switchTab(tab) {
   if (tab === 'dashboard') cargarDashboard();
   if (tab === 'tarifas') cargarTarifas();
   if (tab === 'disputas') cargarDisputas();
+  if (tab === 'mensajes') cargarMensajes();
   if (tab === 'solicitudes') cargarSolicitudes();
   if (tab === 'tecnicos') cargarTecnicos();
   if (tab === 'usuarios') cargarUsuarios();
@@ -398,6 +411,7 @@ async function cargarDashboard() {
     `;
     actualizarBadgeTarifas(d.tarifasPendientes);
     actualizarBadgeDisputas(d.disputasPendientes);
+    actualizarBadgeMensajes(d.mensajesPendientes);
   } catch (e) {
     el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
   }
@@ -486,6 +500,89 @@ async function decidirTarifa(id, decision) {
   } catch (e) {
     alert('Error: ' + e.message);
   }
+}
+
+// ── Mensajes (consultas de clientes y técnicos) ────────
+function actualizarBadgeMensajes(n) {
+  const badge = document.getElementById('badge-mensajes');
+  if (n > 0) { badge.textContent = n; badge.classList.remove('hidden'); }
+  else { badge.classList.add('hidden'); }
+}
+
+let mensajesSub = 'pendientes';
+function switchMensajesSub(sub) {
+  mensajesSub = sub;
+  document.querySelectorAll('#tab-mensajes .subtab').forEach(el => el.classList.toggle('active', el.dataset.sub === sub));
+  cargarMensajes();
+}
+
+async function cargarMensajes() {
+  const el = document.getElementById('mensajes-list');
+  el.innerHTML = '<div class="loading-msg">Cargando…</div>';
+  try {
+    const { tickets } = await apiFetch('/soporte/tickets?estado=' + mensajesSub);
+    if (mensajesSub === 'pendientes') actualizarBadgeMensajes(tickets.length);
+    if (!tickets.length) { el.innerHTML = '<div class="empty-msg">No hay mensajes en esta vista.</div>'; return; }
+    const esAdmin = Session.perfil().esAdmin;
+    el.innerHTML = tickets.map(t => `
+      <div class="card-item" style="cursor:pointer;" onclick="verMensaje('${t.id}')">
+        <div class="top">
+          <div class="title">${esc(t.asunto)} — ${esc(t.codigo)}</div>
+          <span class="pill ${t.estado === 'abierto' ? 'pill-yellow' : t.estado === 'respondido' ? 'pill-green' : 'pill-muted'}">${t.estado === 'abierto' ? 'Por responder' : t.estado === 'respondido' ? 'Respondido' : 'Cerrado'}</span>
+        </div>
+        <div class="meta">
+          ${esc(t.autorNombre)} · ${t.autorRol === 'tecnico' ? 'Técnico' : 'Cliente'} · ${fmtFecha(t.updatedAt)}
+          ${esAdmin ? `<br>Asignado a: ${esc(t.asignadoANombre || '—')}` : ''}<br>
+          ${esc(t.ultimoMensaje ? (t.ultimoMensaje.autorTipo === 'soporte' ? 'Soporte: ' : '') + t.ultimoMensaje.texto : '')}
+        </div>
+      </div>`).join('');
+  } catch (e) {
+    el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
+  }
+}
+
+async function verMensaje(id) {
+  try {
+    const { ticket: t } = await apiFetch('/soporte/tickets/' + id);
+    const hilo = t.mensajes.map(m => {
+      const soporte = m.autorTipo === 'soporte';
+      return `<div style="display:flex;justify-content:${soporte ? 'flex-end' : 'flex-start'};margin-bottom:6px;">
+        <div style="max-width:82%;padding:8px 11px;border-radius:10px;font-size:13px;line-height:1.4;white-space:pre-wrap;word-break:break-word;background:${soporte ? 'var(--accent-bg, rgba(0,229,160,.15))' : 'rgba(255,255,255,.06)'};">
+          <div style="font-size:10px;font-weight:700;opacity:.7;margin-bottom:2px;">${esc(m.autorNombre)}</div>${esc(m.texto)}
+          <div style="font-size:9px;opacity:.55;margin-top:3px;text-align:right;">${fmtFecha(m.createdAt)}</div>
+        </div></div>`;
+    }).join('');
+    const cerrado = t.estado === 'cerrado';
+    abrirModal(`
+      <h3>${esc(t.asunto)} — ${esc(t.codigo)} <button class="modal-close" onclick="cerrarModal()">✕</button></h3>
+      <div class="meta" style="margin-bottom:10px;">${esc(t.autorNombre)} · ${t.autorRol === 'tecnico' ? 'Técnico' : 'Cliente'}</div>
+      <div style="max-height:42vh;overflow-y:auto;margin-bottom:12px;">${hilo}</div>
+      ${cerrado ? '<div class="meta">Consulta cerrada.</div>' : `
+        <textarea id="resp-mensaje" class="field-input" style="height:80px;resize:none;" placeholder="Escribe la respuesta"></textarea>
+        <div class="actions">
+          <button class="btn-accent-sm" onclick="responderMensaje('${t.id}')">Responder</button>
+          <button class="btn-ghost" onclick="cerrarMensaje('${t.id}')">Cerrar consulta</button>
+        </div>`}
+    `);
+  } catch (e) {
+    alert('Error: ' + e.message);
+  }
+}
+
+async function responderMensaje(id) {
+  const mensaje = document.getElementById('resp-mensaje').value.trim();
+  if (mensaje.length < 2) { alert('Escribe la respuesta'); return; }
+  try {
+    await apiFetch('/soporte/tickets/' + id + '/responder', { method: 'POST', body: JSON.stringify({ mensaje }) });
+    cerrarModal(); cargarMensajes(); cargarDashboard();
+  } catch (e) { alert('Error: ' + e.message); }
+}
+
+async function cerrarMensaje(id) {
+  try {
+    await apiFetch('/soporte/tickets/' + id + '/cerrar', { method: 'PATCH' });
+    cerrarModal(); cargarMensajes(); cargarDashboard();
+  } catch (e) { alert('Error: ' + e.message); }
 }
 
 function actualizarBadgeDisputas(n) {

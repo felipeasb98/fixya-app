@@ -1057,6 +1057,7 @@ textarea.inp{resize:none;}
 
     <div class="row" style="cursor:pointer;" onclick="go('tec-sec')"><span class="rl">Certificaciones</span><span class="rv rb">SEC vigente ›</span></div>
     <div class="row" style="cursor:pointer;" onclick="abrirModalCuenta()"><span class="rl">Cuenta bancaria</span><span class="rv" id="tec-cuenta-display">Cargando ›</span></div>
+    <div class="row" style="cursor:pointer;" onclick="abrirSoporte()"><span class="rl">Soporte <span class="sop-nuevo" style="display:none;font-size:10px;color:var(--red);font-weight:700;margin-left:4px;"></span></span><span class="rv rb">Escribir ›</span></div>
     <div class="row" style="cursor:pointer;" onclick="toggleModo()"><span class="rl">Apariencia</span><span class="rv rb" id="modo-label-tec">🌙 Oscuro ›</span></div>
     <div class="row" style="cursor:pointer;" onclick="go('s0')"><span class="rl" style="color:var(--red);">Cerrar sesión</span></div>
   </div>
@@ -2311,23 +2312,32 @@ textarea.inp{resize:none;}
   <div style="text-align:center;padding:16px 0 20px;">
     <div style="font-size:42px;margin-bottom:8px;">💬</div>
     <div style="font-size:16px;font-weight:700;margin-bottom:6px;">¿En qué te ayudamos?</div>
-    <div style="font-size:12px;color:var(--muted);">Tiempo de respuesta promedio: 15 minutos</div>
+    <div style="font-size:12px;color:var(--muted);">Escríbenos y te respondemos por aquí mismo</div>
   </div>
 
   <div class="card" style="margin-bottom:9px;padding:0;overflow:hidden;">
-    <div style="padding:13px 15px;cursor:pointer;display:flex;gap:12px;align-items:center;border-bottom:.5px solid var(--border);" onclick="alert('Abriendo WhatsApp...')">
+    <div style="padding:13px 15px;cursor:pointer;display:flex;gap:12px;align-items:center;border-bottom:.5px solid var(--border);" onclick="abrirSoporte()">
       <span style="font-size:22px;">💬</span>
       <div style="flex:1;">
-        <div style="font-size:13px;font-weight:600;">Chat por WhatsApp</div>
-        <div style="font-size:11px;color:var(--muted);">Respuesta en minutos · Lun–Dom 8–22 hrs</div>
+        <div style="font-size:13px;font-weight:600;">Escribir a soporte <span class="sop-nuevo" style="display:none;font-size:10px;color:var(--red);font-weight:700;margin-left:4px;"></span></div>
+        <div style="font-size:11px;color:var(--muted);">Te avisamos por notificación cuando respondan</div>
       </div>
       <span style="color:var(--accent);">›</span>
     </div>
-    <div style="padding:13px 15px;cursor:pointer;display:flex;gap:12px;align-items:center;border-bottom:.5px solid var(--border);" onclick="alert('Abriendo correo...')">
+    <!-- WhatsApp y correo: se muestran solo si se definen SOPORTE_WHATSAPP / SOPORTE_EMAIL (configurarContactoSoporte) -->
+    <div id="sop-fila-wa" style="display:none;padding:13px 15px;cursor:pointer;gap:12px;align-items:center;border-bottom:.5px solid var(--border);">
+      <span style="font-size:22px;">📲</span>
+      <div style="flex:1;">
+        <div style="font-size:13px;font-weight:600;">WhatsApp</div>
+        <div style="font-size:11px;color:var(--muted);">Abre una conversación con soporte</div>
+      </div>
+      <span style="color:var(--accent);">›</span>
+    </div>
+    <div id="sop-fila-mail" style="display:none;padding:13px 15px;cursor:pointer;gap:12px;align-items:center;border-bottom:.5px solid var(--border);">
       <span style="font-size:22px;">📧</span>
       <div style="flex:1;">
         <div style="font-size:13px;font-weight:600;">Correo electrónico</div>
-        <div style="font-size:11px;color:var(--muted);">tecnico&#64;fixya.cl · Respuesta en 2 hrs</div>
+        <div style="font-size:11px;color:var(--muted);">Escríbenos a nuestro correo de soporte</div>
       </div>
       <span style="color:var(--accent);">›</span>
     </div>
@@ -2699,6 +2709,8 @@ function go(id) {
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarMisTrabajos === 'function') cargarMisTrabajos(); }, 50);
   if (fullId === 's-tec-home' || fullId === 's-cli-home') setTimeout(() => { if (typeof revisarPush === 'function') revisarPush(); }, 800);
   if (fullId === 's-tec-perfil' || fullId === 's-tec-pagos') setTimeout(() => { if (typeof cargarCuentaBancaria === 'function') cargarCuentaBancaria(); }, 100);
+  if (fullId === 's-cli-soporte') setTimeout(() => { if (typeof configurarContactoSoporte === 'function') configurarContactoSoporte(); if (typeof revisarSoporteSinLeer === 'function') revisarSoporteSinLeer(); }, 50);
+  if (fullId === 's-tec-perfil') setTimeout(() => { if (typeof revisarSoporteSinLeer === 'function') revisarSoporteSinLeer(); }, 100);
   if (fullId === 's-tec-pagos') setTimeout(() => { if (typeof cargarMisPagos === 'function') cargarMisPagos(); }, 50);
 }
 
@@ -5161,6 +5173,133 @@ async function guardarCuentaBancaria() {
   }
 }
 
+// ── SOPORTE: consultas dentro de la app (cliente y técnico) ───
+// El usuario escribe, soporte responde desde su panel y llega aviso + push.
+// WhatsApp y correo aparecen solo si se completan estas dos constantes.
+// (El correo va partido por la regla 6: Cloudflare ofusca emails en el código.)
+const SOPORTE_WHATSAPP = null; // ej. '56912345678' (sin + ni espacios)
+const SOPORTE_EMAIL = null;    // ej. 'soporte' + '@' + 'fixya.cl'
+const ASUNTOS_SOPORTE = ['Problema con un trabajo', 'Pagos', 'Mi cuenta', 'Sugerencia', 'Otro'];
+const ESTADO_CONSULTA = { abierto: '⏳ Esperando respuesta', respondido: '💬 Respondido', cerrado: 'Cerrada' };
+
+function configurarContactoSoporte() {
+  const wa = document.getElementById('sop-fila-wa');
+  const mail = document.getElementById('sop-fila-mail');
+  if (wa && SOPORTE_WHATSAPP) {
+    wa.style.display = 'flex';
+    wa.onclick = () => window.open('https://wa.me/' + SOPORTE_WHATSAPP + '?text=' + encodeURIComponent('Hola FixYa, necesito ayuda'), '_blank');
+  }
+  if (mail && SOPORTE_EMAIL) {
+    mail.style.display = 'flex';
+    mail.onclick = () => { window.location.href = 'mailto:' + SOPORTE_EMAIL; };
+  }
+}
+
+// Marca "● N nuevos" donde está la entrada a soporte si hay respuestas sin leer
+async function revisarSoporteSinLeer() {
+  if (!Session.existe()) return 0;
+  let n = 0;
+  try { n = (await apiFetch('/soporte-tickets')).sinLeer || 0; } catch { return 0; }
+  document.querySelectorAll('.sop-nuevo').forEach(e => { e.style.display = n ? '' : 'none'; e.textContent = n ? '● ' + n + (n > 1 ? ' nuevas' : ' nueva') : ''; });
+  return n;
+}
+
+function _soporteHoja(html) {
+  return _overlayAuth('modal-soporte', html);
+}
+const _cerrarSoporte = () => document.getElementById('modal-soporte')?.remove();
+
+async function abrirSoporte() {
+  _soporteHoja('<div style="font-size:18px;font-weight:800;margin-bottom:14px;">Soporte</div><div style="color:var(--muted);font-size:13px;">Cargando...</div>');
+  let tickets = [];
+  try { tickets = (await apiFetch('/soporte-tickets')).tickets || []; }
+  catch (e) { _cerrarSoporte(); showError(e.message || 'No se pudo cargar soporte'); return; }
+
+  const filas = tickets.map(t => {
+    const ult = t.ultimoMensaje ? (t.ultimoMensaje.autorTipo === 'soporte' ? 'Soporte: ' : 'Tú: ') + t.ultimoMensaje.texto : '';
+    return '<div data-id="' + _escHtml(t.id) + '" style="padding:11px 12px;background:var(--card2);border-radius:11px;margin-bottom:8px;cursor:pointer;">' +
+      '<div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:3px;"><div style="font-size:13px;font-weight:700;">' + _escHtml(t.asunto) + '</div>' +
+      '<div style="font-size:10px;color:' + (t.noLeidoAutor ? 'var(--red)' : 'var(--muted)') + ';font-weight:700;white-space:nowrap;">' + (t.noLeidoAutor ? '● Nueva respuesta' : _escHtml(ESTADO_CONSULTA[t.estado] || t.estado)) + '</div></div>' +
+      '<div style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + _escHtml(ult) + '</div></div>';
+  }).join('');
+
+  const hoja = _soporteHoja(
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><div style="font-size:18px;font-weight:800;">Soporte</div>' +
+    '<button id="sop-nueva" class="btn btn-g btn-sm">✏️ Nueva consulta</button></div>' +
+    '<div style="max-height:46vh;overflow-y:auto;">' + (filas || '<div style="font-size:13px;color:var(--muted);padding:14px 0;text-align:center;">Aún no has escrito a soporte.</div>') + '</div>' +
+    '<button class="btn btn-ghost" style="margin-top:12px;" id="sop-cerrar">Cerrar</button>');
+  hoja.querySelector('#sop-nueva').onclick = _soporteNueva;
+  hoja.querySelector('#sop-cerrar').onclick = _cerrarSoporte;
+  hoja.querySelectorAll('[data-id]').forEach(el => { el.onclick = () => _soporteVer(el.dataset.id); });
+  revisarSoporteSinLeer();
+}
+
+function _soporteNueva() {
+  const estilo = 'width:100%;margin-bottom:10px;';
+  const hoja = _soporteHoja(
+    '<div style="font-size:18px;font-weight:800;margin-bottom:12px;">Nueva consulta</div>' +
+    '<select id="sop-asunto" class="inp" style="' + estilo + '"><option value="">¿Sobre qué es?</option>' + ASUNTOS_SOPORTE.map(a => '<option>' + _escHtml(a) + '</option>').join('') + '</select>' +
+    '<textarea id="sop-texto" class="inp" maxlength="2000" placeholder="Cuéntanos qué pasó" style="' + estilo + 'height:110px;resize:none;"></textarea>' +
+    '<div id="sop-error" style="font-size:12px;color:var(--red);min-height:16px;margin-bottom:8px;"></div>' +
+    '<button id="sop-enviar" class="btn btn-g" style="margin-bottom:8px;">Enviar a soporte</button>' +
+    '<button id="sop-volver" class="btn btn-ghost">Volver</button>');
+  hoja.querySelector('#sop-volver').onclick = abrirSoporte;
+  hoja.querySelector('#sop-enviar').onclick = async () => {
+    const asunto = hoja.querySelector('#sop-asunto').value, mensaje = hoja.querySelector('#sop-texto').value.trim();
+    const err = hoja.querySelector('#sop-error'), btn = hoja.querySelector('#sop-enviar');
+    if (!asunto) { err.textContent = 'Elige un asunto'; return; }
+    if (mensaje.length < 5) { err.textContent = 'Escribe tu mensaje (mínimo 5 caracteres)'; return; }
+    btn.disabled = true; btn.textContent = 'Enviando...';
+    try {
+      await apiFetch('/soporte-tickets', { method: 'POST', body: JSON.stringify({ asunto, mensaje }) });
+      showSuccess('✅ Consulta enviada. Te respondemos por aquí.');
+      abrirSoporte();
+    } catch (e) { err.textContent = e.message || 'No se pudo enviar'; btn.disabled = false; btn.textContent = 'Enviar a soporte'; }
+  };
+}
+
+async function _soporteVer(id) {
+  _soporteHoja('<div style="color:var(--muted);font-size:13px;">Cargando...</div>');
+  let t;
+  try { t = (await apiFetch('/soporte-tickets/' + id)).ticket; }
+  catch (e) { abrirSoporte(); showError(e.message || 'No se pudo abrir la consulta'); return; }
+
+  const burbujas = (t.mensajes || []).map(m => {
+    const mio = m.autorTipo !== 'soporte';
+    return '<div style="display:flex;justify-content:' + (mio ? 'flex-end' : 'flex-start') + ';margin-bottom:6px;">' +
+      '<div style="max-width:82%;padding:8px 11px;border-radius:13px;font-size:13px;line-height:1.4;white-space:pre-wrap;word-break:break-word;background:' + (mio ? 'var(--accent)' : 'var(--card2)') + ';color:' + (mio ? '#05120A' : 'var(--text)') + ';">' +
+      (mio ? '' : '<div style="font-size:10px;font-weight:700;opacity:.7;margin-bottom:2px;">Soporte FixYa</div>') + _escHtml(m.texto) +
+      '<div style="font-size:9px;opacity:.55;margin-top:3px;text-align:right;">' + new Date(m.createdAt).toLocaleString('es-CL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '</div></div></div>';
+  }).join('');
+  const cerrada = t.estado === 'cerrado';
+  const hoja = _soporteHoja(
+    '<div style="font-size:15px;font-weight:800;margin-bottom:2px;">' + _escHtml(t.asunto) + '</div>' +
+    '<div style="font-size:11px;color:var(--muted);margin-bottom:10px;">' + _escHtml(t.codigo) + ' · ' + _escHtml(ESTADO_CONSULTA[t.estado] || t.estado) + '</div>' +
+    '<div id="sop-hilo" style="max-height:38vh;overflow-y:auto;margin-bottom:10px;">' + burbujas + '</div>' +
+    (cerrada ? '<div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Esta consulta está cerrada. Si necesitas más ayuda, abre una nueva.</div>'
+      : '<textarea id="sop-resp" class="inp" maxlength="2000" placeholder="Escribe tu respuesta" style="width:100%;height:64px;resize:none;margin-bottom:8px;"></textarea>' +
+        '<div id="sop-error" style="font-size:12px;color:var(--red);min-height:16px;margin-bottom:6px;"></div>' +
+        '<button id="sop-enviar" class="btn btn-g" style="margin-bottom:8px;">Enviar</button>') +
+    '<div style="display:flex;gap:8px;"><button id="sop-volver" class="btn btn-ghost" style="flex:1;">← Volver</button>' +
+    (cerrada ? '' : '<button id="sop-cerrar-consulta" class="btn btn-ghost" style="flex:1;">Cerrar consulta</button>') + '</div>');
+  hoja.querySelector('#sop-volver').onclick = abrirSoporte;
+  const hilo = hoja.querySelector('#sop-hilo'); if (hilo) hilo.scrollTop = hilo.scrollHeight;
+  const enviar = hoja.querySelector('#sop-enviar');
+  if (enviar) enviar.onclick = async () => {
+    const mensaje = hoja.querySelector('#sop-resp').value.trim(), err = hoja.querySelector('#sop-error');
+    if (mensaje.length < 5) { err.textContent = 'Escribe tu mensaje (mínimo 5 caracteres)'; return; }
+    enviar.disabled = true; enviar.textContent = 'Enviando...';
+    try { await apiFetch('/soporte-tickets/' + id + '/mensajes', { method: 'POST', body: JSON.stringify({ mensaje }) }); _soporteVer(id); }
+    catch (e) { err.textContent = e.message || 'No se pudo enviar'; enviar.disabled = false; enviar.textContent = 'Enviar'; }
+  };
+  const cerrar = hoja.querySelector('#sop-cerrar-consulta');
+  if (cerrar) cerrar.onclick = async () => {
+    try { await apiFetch('/soporte-tickets/' + id + '/cerrar', { method: 'PATCH' }); abrirSoporte(); }
+    catch (e) { showError(e.message || 'No se pudo cerrar'); }
+  };
+  revisarSoporteSinLeer();
+}
+
 async function cargarHistorial() {
   const lista = document.getElementById('historial-lista');
   const loading = document.getElementById('historial-loading');
@@ -5551,6 +5690,12 @@ function conectarSocketCliente() {
       if (typeof actualizarCardSolActiva === 'function') actualizarCardSolActiva();
     });
 
+    // Soporte respondió una consulta
+    socket.on('notif:soporte_respuesta', () => {
+      showSuccess('💬 Soporte te respondió');
+      if (typeof revisarSoporteSinLeer === 'function') revisarSoporteSinLeer();
+    });
+
     // Técnico en camino → navegar al cliente a pantalla de seguimiento
     socket.on('notif:tecnico_en_camino', () => {
       showSuccess('🚗 Tu técnico está en camino');
@@ -5762,6 +5907,13 @@ function conectarSocket() {
       console.log('[FixYa] disputa_resuelta', data);
       agregarNotif('tec', { icono: '⚖️', color: 'var(--accent)', titulo: 'Disputa resuelta', desc: 'FixYa ya tomó una decisión' });
       showSuccess('⚖️ FixYa resolvió la disputa. Revisa el estado en tu lista de trabajos.');
+    });
+
+    // Soporte respondió una consulta
+    socket.on('notif:soporte_respuesta', (data) => {
+      agregarNotif('tec', { icono: '💬', color: 'var(--accent)', titulo: 'Soporte te respondió', desc: (data && data.cuerpo) || '' });
+      showSuccess('💬 Soporte te respondió');
+      if (typeof revisarSoporteSinLeer === 'function') revisarSoporteSinLeer();
     });
 
     socket.on('notif:pago_liberado', (data) => {

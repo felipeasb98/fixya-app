@@ -1055,7 +1055,7 @@ textarea.inp{resize:none;}
       </div>
     </div>
 
-    <div class="row" style="cursor:pointer;" onclick="go('tec-sec')"><span class="rl">Certificaciones</span><span class="rv rb">SEC vigente ›</span></div>
+    <div class="row" style="cursor:pointer;" onclick="go('tec-sec')"><span class="rl">Certificaciones</span><span class="rv rb" id="tec-sec-estado">SEC ›</span></div>
     <div class="row" style="cursor:pointer;" onclick="abrirModalCuenta()"><span class="rl">Cuenta bancaria</span><span class="rv" id="tec-cuenta-display">Cargando ›</span></div>
     <div class="row" style="cursor:pointer;" onclick="abrirSoporte()"><span class="rl">Soporte <span class="sop-nuevo" style="display:none;font-size:10px;color:var(--red);font-weight:700;margin-left:4px;"></span></span><span class="rv rb">Escribir ›</span></div>
     <div class="row" style="cursor:pointer;" onclick="toggleModo()"><span class="rl">Apariencia</span><span class="rv rb" id="modo-label-tec">🌙 Oscuro ›</span></div>
@@ -1070,20 +1070,20 @@ textarea.inp{resize:none;}
 </div>
 </div>
 
-<!-- TÉCNICO — CERTIFICACIÓN SEC -->
+<!-- TÉCNICO — CERTIFICACIÓN SEC (el técnico envía su certificado y un agente de FixYa lo revisa) -->
 <div class="screen" id="s-tec-sec">
 <div class="status"><span>10:25</span><span>🛡️ SEC</span><span>📶</span></div>
 <div class="topbar"><div class="back-btn" onclick="back()">←</div><div class="topbar-title">Certificación SEC</div></div>
 <div class="wrap">
 
-  <!-- ESTADO ACTUAL -->
-  <div style="padding:13px 14px;background:rgba(0,229,160,.07);border:.5px solid rgba(0,229,160,.25);border-radius:12px;margin-bottom:14px;display:flex;gap:12px;align-items:center;">
-    <div style="font-size:28px;">🛡️</div>
-    <div>
-      <div style="font-size:13px;font-weight:700;color:var(--accent);">Certificación activa</div>
-      <div style="font-size:11px;color:var(--muted);margin-top:2px;">Verificada por FixYa · Vence 12/2026</div>
+  <!-- ESTADO ACTUAL (lo llena cargarSec) -->
+  <div id="sec-estado" style="padding:13px 14px;background:var(--card2);border:.5px solid var(--border);border-radius:12px;margin-bottom:14px;display:flex;gap:12px;align-items:center;">
+    <div id="sec-estado-icono" style="font-size:28px;">🛡️</div>
+    <div style="flex:1;">
+      <div id="sec-estado-titulo" style="font-size:13px;font-weight:700;">Cargando...</div>
+      <div id="sec-estado-detalle" style="font-size:11px;color:var(--muted);margin-top:2px;"></div>
     </div>
-    <div style="margin-left:auto;font-size:10px;font-weight:700;padding:3px 9px;background:rgba(0,229,160,.15);color:var(--accent);border-radius:99px;">VIGENTE</div>
+    <div id="sec-estado-pill" style="font-size:10px;font-weight:700;padding:3px 9px;border-radius:99px;white-space:nowrap;"></div>
   </div>
 
   <!-- BENEFICIOS -->
@@ -1103,19 +1103,32 @@ textarea.inp{resize:none;}
     </div>
   </div>
 
-  <!-- CERTIFICADO SUBIDO -->
-  <div class="lbl" style="margin-bottom:8px;">Documento subido</div>
-  <div class="card" style="margin-bottom:12px;padding:12px 14px;">
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <div style="display:flex;gap:10px;align-items:center;">
-        <span style="font-size:22px;">📄</span>
-        <div>
-          <div style="font-size:13px;font-weight:600;">Certificado SEC</div>
-          <div style="font-size:11px;color:var(--muted);">Subido el 15/01/2026 · PDF</div>
-        </div>
-      </div>
-      <span style="font-size:11px;color:var(--accent);font-weight:600;">✓ Verificado</span>
+  <!-- DOCUMENTO ENVIADO -->
+  <div id="sec-doc-wrap" style="display:none;">
+    <div class="lbl" style="margin-bottom:8px;">Documento enviado</div>
+    <div class="card" style="margin-bottom:12px;padding:12px 14px;">
+      <a id="sec-doc-link" href="#" target="_blank" rel="noopener" style="display:flex;gap:10px;align-items:center;text-decoration:none;color:inherit;">
+        <img id="sec-doc-img" alt="Certificado SEC" style="width:48px;height:48px;object-fit:cover;border-radius:8px;">
+        <div><div style="font-size:13px;font-weight:600;">Certificado SEC</div><div id="sec-doc-det" style="font-size:11px;color:var(--muted);"></div></div>
+      </a>
     </div>
+  </div>
+
+  <!-- FORMULARIO (sin certificación, rechazada, vencida o por vencer) -->
+  <div id="sec-form" style="display:none;">
+    <div class="lbl" style="margin-bottom:8px;">Sube tu certificado SEC</div>
+    <div id="sec-upload-area" onclick="elegirFotoSec()" style="width:100%;height:120px;background:var(--card2);border:1.5px dashed rgba(255,140,0,.35);border-radius:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;cursor:pointer;margin-bottom:10px;overflow:hidden;">
+      <div style="font-size:28px;">📎</div>
+      <div style="font-size:13px;font-weight:700;">Toca para subir tu certificado</div>
+      <div style="font-size:11px;color:var(--muted);">Foto o captura legible · JPG, PNG o WEBP</div>
+    </div>
+    <img id="sec-preview" alt="Vista previa del certificado" style="display:none;width:100%;max-height:200px;object-fit:contain;border-radius:11px;margin-bottom:10px;background:var(--card2);">
+    <div class="lbl" style="margin-bottom:6px;">Fecha de vencimiento <span style="color:var(--red);">*</span></div>
+    <input id="sec-vence" type="date" class="inp" style="width:100%;margin-bottom:10px;">
+    <div class="lbl" style="margin-bottom:6px;">N° de licencia o certificado <span style="color:var(--muted);font-weight:400;">(opcional)</span></div>
+    <input id="sec-numero" type="text" class="inp" maxlength="40" placeholder="Ej: 1234567" style="width:100%;margin-bottom:10px;">
+    <div id="sec-error" style="font-size:12px;color:var(--red);min-height:16px;margin-bottom:8px;"></div>
+    <button id="sec-enviar" class="btn btn-g" style="margin-bottom:16px;" onclick="enviarSec()">Enviar a revisión →</button>
   </div>
 
   <!-- PROCESO DE VERIFICACIÓN -->
@@ -1123,52 +1136,16 @@ textarea.inp{resize:none;}
   <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;">
     <div style="display:flex;gap:10px;align-items:flex-start;">
       <div style="width:24px;height:24px;border-radius:50%;background:var(--accent2);color:#000;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0;">1</div>
-      <div style="font-size:12px;color:var(--muted);padding-top:3px;">Subes tu certificado SEC (PDF o imagen)</div>
+      <div style="font-size:12px;color:var(--muted);padding-top:3px;">Subes una foto de tu certificado SEC y su fecha de vencimiento</div>
     </div>
     <div style="display:flex;gap:10px;align-items:flex-start;">
       <div style="width:24px;height:24px;border-radius:50%;background:var(--accent2);color:#000;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0;">2</div>
-      <div style="font-size:12px;color:var(--muted);padding-top:3px;">FixYa verifica tu RUT en el registro SEC.cl automáticamente</div>
+      <div style="font-size:12px;color:var(--muted);padding-top:3px;">Un agente de FixYa revisa el certificado (hasta 24 hrs hábiles)</div>
     </div>
     <div style="display:flex;gap:10px;align-items:flex-start;">
       <div style="width:24px;height:24px;border-radius:50%;background:var(--accent2);color:#000;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0;">3</div>
-      <div style="font-size:12px;color:var(--muted);padding-top:3px;">En menos de 24 hrs se activa el catálogo de gas en tu app</div>
+      <div style="font-size:12px;color:var(--muted);padding-top:3px;">Si se aprueba, se activan los trabajos SEC hasta la fecha de vencimiento y te avisamos. Si no, te contamos el motivo.</div>
     </div>
-  </div>
-
-  <button class="btn btn-ghost" onclick="simSubirSEC()">📎 Actualizar certificado</button>
-
-</div>
-</div>
-
-<!-- TÉCNICO — SEC PENDIENTE (estado sin certificación) -->
-<div class="screen" id="s-tec-sec-pendiente">
-<div class="status"><span>10:25</span><span>🔒 SEC</span><span>📶</span></div>
-<div class="topbar"><div class="back-btn" onclick="back()">←</div><div class="topbar-title">Certificación SEC</div></div>
-<div class="wrap">
-
-  <div style="text-align:center;padding:20px 0 16px;">
-    <div style="font-size:48px;margin-bottom:10px;">🔥</div>
-    <div style="font-size:16px;font-weight:700;margin-bottom:6px;">Accede al catálogo de Gas</div>
-    <div style="font-size:12px;color:var(--muted);line-height:1.6;">Los trabajos de gas tienen MO premium.<br>Solo necesitas tu certificación SEC vigente.</div>
-  </div>
-
-  <div class="card" style="margin-bottom:12px;">
-    <div class="row"><span class="rl">Estado</span><span style="font-size:12px;font-weight:700;padding:3px 9px;background:rgba(244,164,41,.15);color:var(--accent2);border-radius:99px;">Sin certificación</span></div>
-    <div class="row"><span class="rl">Catálogo Gas</span><span style="font-size:12px;color:var(--muted);">🔒 Bloqueado</span></div>
-  </div>
-
-  <div class="lbl" style="margin-bottom:8px;">Sube tu certificado SEC</div>
-  <div id="sec-upload-area" onclick="simSubirSEC()" style="width:100%;height:120px;background:var(--card2);border:1.5px dashed rgba(255,140,0,.35);border-radius:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer;margin-bottom:12px;">
-    <div style="font-size:28px;">📎</div>
-    <div style="font-size:13px;font-weight:700;">Toca para subir tu certificado</div>
-    <div style="font-size:11px;color:var(--muted);">PDF o imagen · Máx 5 MB</div>
-  </div>
-  <div id="sec-ok" style="display:none;padding:9px 12px;background:rgba(0,229,160,.07);border:.5px solid rgba(0,229,160,.25);border-radius:9px;font-size:12px;color:var(--accent);margin-bottom:12px;">
-    ✓ Documento subido · Verificando en SEC.cl... (hasta 24 hrs)
-  </div>
-
-  <div style="padding:10px 12px;background:rgba(255,255,255,.03);border:.5px solid var(--border);border-radius:9px;font-size:12px;color:var(--muted);line-height:1.6;">
-    FixYa verifica automáticamente tu RUT en el registro oficial de la SEC. Una vez validado recibirás una notificación y el catálogo de gas se activará en tu app.
   </div>
 
 </div>
@@ -2712,6 +2689,7 @@ function go(id) {
   if (fullId === 's-cli-soporte') setTimeout(() => { if (typeof configurarContactoSoporte === 'function') configurarContactoSoporte(); if (typeof revisarSoporteSinLeer === 'function') revisarSoporteSinLeer(); }, 50);
   if (fullId === 's-tec-perfil') setTimeout(() => { if (typeof revisarSoporteSinLeer === 'function') revisarSoporteSinLeer(); if (typeof cargarDisputasTec === 'function') cargarDisputasTec(); }, 100);
   if (fullId === 's-cli-perfil') setTimeout(() => { if (typeof cargarPerfilCliente === 'function') cargarPerfilCliente(); }, 100);
+  if (fullId === 's-tec-sec') setTimeout(() => { if (typeof cargarSec === 'function') cargarSec(); }, 50);
   if (fullId === 's-tec-pagos') setTimeout(() => { if (typeof cargarMisPagos === 'function') cargarMisPagos(); }, 50);
 }
 
@@ -3462,6 +3440,7 @@ function pintarPerfilTecnico(t) {
   set('tec-pf-comision', (t.comisionPct ?? 10) + '%' + (t.plan === 'fundador' ? ' (Fundador)' : ''));
   _telActual.tecnico = t.telefono || ''; _pintarTel('tecnico');
   pintarAvatar('tec-avatar', t.avatarUrl, _EMOJI_AVATAR.tecnico);
+  if (t.sec) { const fila = document.getElementById('tec-sec-estado'); if (fila) fila.textContent = (SEC_UI[t.sec.estado] || SEC_UI.ninguno).perfil; }
 }
 
 // Disputas abiertas del técnico (de su historial de pagos)
@@ -3799,12 +3778,6 @@ function closeInfo() {
 }
 
 // ── CERTIFICACIÓN SEC ─────────────────────────────────────────────────────────
-function simSubirSEC() {
-  const area = document.getElementById('sec-upload-area');
-  const ok = document.getElementById('sec-ok');
-  if (area) area.style.display = 'none';
-  if (ok) ok.style.display = 'block';
-}
 
 // ── FAQ ACCORDION ─────────────────────────────────────────────────────────────
 function toggleFaq(idx) {
@@ -5245,6 +5218,105 @@ async function guardarCuentaBancaria() {
   }
 }
 
+// ── TÉCNICO — Certificación SEC ───────────────────────────────
+// El técnico sube la foto de su certificado y la fecha de vencimiento; un
+// agente de soporte lo revisa y lo aprueba o rechaza (con motivo). Vencida,
+// deja de habilitar los trabajos SEC. (Antes era una simulación que prometía
+// una verificación automática en SEC.cl que no existe.)
+let _secDocSubido = null; // URL de la foto del certificado ya subida
+const SEC_UI = {
+  ninguno:   { icono: '🔒', titulo: 'Sin certificación', pill: 'SIN CERTIFICAR', color: 'var(--accent2)', fondo: 'rgba(244,164,41,.15)', perfil: 'Sin certificar ›' },
+  pendiente: { icono: '⏳', titulo: 'En revisión', pill: 'EN REVISIÓN', color: 'var(--accent2)', fondo: 'rgba(244,164,41,.15)', perfil: 'En revisión ›' },
+  aprobado:  { icono: '🛡️', titulo: 'Certificación activa', pill: 'VIGENTE', color: 'var(--accent)', fondo: 'rgba(0,229,160,.15)', perfil: 'Vigente ›' },
+  rechazado: { icono: '⚠️', titulo: 'Certificado rechazado', pill: 'RECHAZADO', color: 'var(--red)', fondo: 'rgba(255,77,109,.15)', perfil: 'Rechazado ›' },
+  vencido:   { icono: '⌛', titulo: 'Certificación vencida', pill: 'VENCIDA', color: 'var(--red)', fondo: 'rgba(255,77,109,.15)', perfil: 'Vencida ›' },
+};
+const _fechaSec = (iso) => iso ? new Date(iso).toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+
+async function cargarSec() {
+  if (Session.rol() !== 'tecnico') return;
+  let sec;
+  try { sec = ((await apiFetch('/tecnicos/perfil')).tecnico || {}).sec; } catch { return; }
+  pintarSec(sec || { estado: 'ninguno' });
+}
+
+function pintarSec(sec) {
+  const ui = SEC_UI[sec.estado] || SEC_UI.ninguno;
+  const set = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
+  set('sec-estado-icono', ui.icono);
+  set('sec-estado-titulo', ui.titulo);
+  const detalle = sec.estado === 'ninguno' ? 'Sube tu certificado SEC para acceder a trabajos de gas y electricidad avanzada'
+    : sec.estado === 'pendiente' ? 'Un agente de FixYa está revisando tu certificado (hasta 24 hrs hábiles)'
+    : sec.estado === 'aprobado' ? 'Verificada por FixYa · Vence ' + _fechaSec(sec.vencimiento)
+    : sec.estado === 'rechazado' ? 'Motivo: ' + (sec.motivo || 'no cumple los requisitos') + '. Sube uno nuevo.'
+    : 'Venció el ' + _fechaSec(sec.vencimiento) + '. Sube un certificado vigente.';
+  set('sec-estado-detalle', detalle);
+  const pill = document.getElementById('sec-estado-pill');
+  if (pill) { pill.textContent = ui.pill; pill.style.color = ui.color; pill.style.background = ui.fondo; }
+
+  // Documento enviado
+  const docWrap = document.getElementById('sec-doc-wrap');
+  const urlOk = sec.docUrl && _urlSegura(sec.docUrl);
+  if (docWrap) docWrap.style.display = urlOk ? '' : 'none';
+  if (urlOk) {
+    document.getElementById('sec-doc-img').src = sec.docUrl;
+    document.getElementById('sec-doc-link').href = sec.docUrl;
+    set('sec-doc-det', 'Vence ' + _fechaSec(sec.vencimiento) + (sec.numero ? ' · N° ' + sec.numero : ''));
+  }
+
+  // Formulario: sin certificación, rechazada, vencida, o aprobada que vence en menos de 30 días
+  const porVencer = sec.estado === 'aprobado' && sec.vencimiento && (new Date(sec.vencimiento) - Date.now()) < 30 * 24 * 3600 * 1000;
+  const form = document.getElementById('sec-form');
+  if (form) form.style.display = (['ninguno', 'rechazado', 'vencido'].includes(sec.estado) || porVencer) ? '' : 'none';
+  const venceInput = document.getElementById('sec-vence');
+  if (venceInput) { const m = new Date(Date.now() + 86400000); venceInput.min = m.toISOString().slice(0, 10); }
+
+  // Fila "Certificaciones" del perfil
+  const fila = document.getElementById('tec-sec-estado');
+  if (fila) fila.textContent = ui.perfil;
+}
+
+function elegirFotoSec() {
+  _crearInputFoto(async function(inp) {
+    const file = inp && inp.files && inp.files[0];
+    if (!file) return;
+    const err = document.getElementById('sec-error'); if (err) err.textContent = '';
+    const prev = document.getElementById('sec-preview');
+    if (prev && inp._dataUrl) { prev.src = inp._dataUrl; prev.style.display = 'block'; }
+    const area = document.getElementById('sec-upload-area');
+    if (area) area.style.opacity = '.5';
+    _secDocSubido = null;
+    try {
+      _secDocSubido = await subirFoto(file, 'sec', 1600); // más resolución: debe leerse el certificado
+      if (area) area.querySelector('div:nth-child(2)').textContent = '✓ Certificado cargado (toca para cambiarlo)';
+    } catch (e) {
+      if (err) err.textContent = e.message || 'No se pudo subir la foto';
+      if (prev) prev.style.display = 'none';
+    } finally { if (area) area.style.opacity = ''; }
+  });
+}
+
+async function enviarSec() {
+  const err = document.getElementById('sec-error'), btn = document.getElementById('sec-enviar');
+  const vencimiento = (document.getElementById('sec-vence')?.value || '').trim();
+  const numero = (document.getElementById('sec-numero')?.value || '').trim();
+  if (!_secDocSubido) { err.textContent = 'Sube la foto de tu certificado'; return; }
+  if (!vencimiento) { err.textContent = 'Indica la fecha de vencimiento del certificado'; return; }
+  err.textContent = '';
+  btn.disabled = true; btn.textContent = 'Enviando...';
+  try {
+    const r = await apiFetch('/tecnicos/sec', { method: 'POST', body: JSON.stringify({ docUrl: _secDocSubido, vencimiento, numero }) });
+    _secDocSubido = null;
+    const prev = document.getElementById('sec-preview'); if (prev) prev.style.display = 'none';
+    const area = document.getElementById('sec-upload-area'); if (area) area.querySelector('div:nth-child(2)').textContent = 'Toca para subir tu certificado';
+    ['sec-vence', 'sec-numero'].forEach(i => { const e = document.getElementById(i); if (e) e.value = ''; });
+    showSuccess('🛡️ Certificado enviado. Te avisamos cuando lo revisen.');
+    pintarSec(r.sec);
+  } catch (e) {
+    err.textContent = e.message || 'No se pudo enviar el certificado';
+  } finally { btn.disabled = false; btn.textContent = 'Enviar a revisión →'; }
+}
+
 // ── SOPORTE: consultas dentro de la app (cliente y técnico) ───
 // El usuario escribe, soporte responde desde su panel y llega aviso + push.
 // WhatsApp y correo aparecen solo si se completan estas dos constantes.
@@ -5981,6 +6053,14 @@ function conectarSocket() {
       console.log('[FixYa] disputa_resuelta', data);
       agregarNotif('tec', { icono: '⚖️', color: 'var(--accent)', titulo: 'Disputa resuelta', desc: 'FixYa ya tomó una decisión' });
       showSuccess('⚖️ FixYa resolvió la disputa. Revisa el estado en tu lista de trabajos.');
+    });
+
+    // Soporte revisó el certificado SEC
+    socket.on('notif:sec_resultado', (data) => {
+      agregarNotif('tec', { icono: '🛡️', color: 'var(--accent)', titulo: (data && data.titulo) || 'Certificación SEC', desc: (data && data.cuerpo) || '' });
+      showSuccess((data && data.titulo) || 'Revisaron tu certificado SEC');
+      if (typeof cargarSec === 'function' && document.querySelector('#s-tec-sec.active')) cargarSec();
+      if (typeof cargarCuentaBancaria === 'function') cargarCuentaBancaria(); // refresca la fila del perfil
     });
 
     // Soporte respondió una consulta

@@ -122,6 +122,7 @@
     <div class="nav-item" data-tab="disputas" onclick="switchTab('disputas')">Disputas <span class="nav-badge hidden" id="badge-disputas"></span></div>
     <div class="nav-item" data-tab="mensajes" onclick="switchTab('mensajes')">Mensajes <span class="nav-badge hidden" id="badge-mensajes"></span></div>
     <div class="nav-item" data-tab="solicitudes" onclick="switchTab('solicitudes')">Solicitudes</div>
+    <div class="nav-item" data-tab="sec" onclick="switchTab('sec')">Certificaciones SEC <span class="nav-badge hidden" id="badge-sec"></span></div>
     <div class="nav-item" data-tab="tecnicos" onclick="switchTab('tecnicos')">Técnicos</div>
     <div class="nav-item" data-tab="usuarios" onclick="switchTab('usuarios')">Usuarios</div>
     <div class="nav-item hidden" data-tab="cuentas" id="nav-cuentas" onclick="switchTab('cuentas')">Cuentas de soporte</div>
@@ -188,6 +189,16 @@
         </select>
       </div>
       <div id="solicitudes-list"><div class="loading-msg">Cargando…</div></div>
+    </div>
+
+    <!-- Certificaciones SEC enviadas por técnicos -->
+    <div id="tab-sec" class="tab-panel hidden">
+      <h1>Certificaciones SEC</h1>
+      <div class="subtabs">
+        <div class="subtab active" data-sub="pendientes" onclick="switchSecSub('pendientes')">Por revisar</div>
+        <div class="subtab" data-sub="resueltas" onclick="switchSecSub('resueltas')">Resueltas</div>
+      </div>
+      <div id="sec-list"><div class="loading-msg">Cargando…</div></div>
     </div>
 
     <!-- Técnicos -->
@@ -360,6 +371,7 @@ function switchTab(tab) {
   if (tab === 'tarifas') cargarTarifas();
   if (tab === 'disputas') cargarDisputas();
   if (tab === 'mensajes') cargarMensajes();
+  if (tab === 'sec') cargarSec();
   if (tab === 'solicitudes') cargarSolicitudes();
   if (tab === 'tecnicos') cargarTecnicos();
   if (tab === 'usuarios') cargarUsuarios();
@@ -412,6 +424,7 @@ async function cargarDashboard() {
     actualizarBadgeTarifas(d.tarifasPendientes);
     actualizarBadgeDisputas(d.disputasPendientes);
     actualizarBadgeMensajes(d.mensajesPendientes);
+    actualizarBadgeSec(d.secPendientes);
   } catch (e) {
     el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
   }
@@ -500,6 +513,67 @@ async function decidirTarifa(id, decision) {
   } catch (e) {
     alert('Error: ' + e.message);
   }
+}
+
+// ── Certificaciones SEC (revisión manual del certificado del técnico) ──
+function actualizarBadgeSec(n) {
+  const badge = document.getElementById('badge-sec');
+  if (n > 0) { badge.textContent = n; badge.classList.remove('hidden'); }
+  else { badge.classList.add('hidden'); }
+}
+
+let secSub = 'pendientes';
+function switchSecSub(sub) {
+  secSub = sub;
+  document.querySelectorAll('#tab-sec .subtab').forEach(el => el.classList.toggle('active', el.dataset.sub === sub));
+  cargarSec();
+}
+
+async function cargarSec() {
+  const el = document.getElementById('sec-list');
+  el.innerHTML = '<div class="loading-msg">Cargando…</div>';
+  try {
+    const { tecnicos } = await apiFetch('/soporte/sec?estado=' + secSub);
+    if (secSub === 'pendientes') actualizarBadgeSec(tecnicos.length);
+    if (!tecnicos.length) { el.innerHTML = '<div class="empty-msg">No hay certificados en esta vista.</div>'; return; }
+    el.innerHTML = tecnicos.map(t => {
+      const pendiente = t.secEstado === 'pendiente';
+      const doc = urlSegura(t.secDocUrl);
+      return `
+      <div class="card-item">
+        <div class="top">
+          <div class="title">${esc(t.nombre)} — RUT ${esc(t.rut)}</div>
+          ${pendiente ? '<span class="pill pill-yellow">Por revisar</span>'
+            : t.secEstado === 'aprobado' ? '<span class="pill pill-green">Aprobada</span>' : '<span class="pill pill-red">Rechazada</span>'}
+        </div>
+        <div class="meta">
+          ${esc((t.rubros || []).map(r => r.rubro.emoji + ' ' + r.rubro.nombre).join(', ') || '—')}<br>
+          Vence: <b>${t.secVencimiento ? new Date(t.secVencimiento).toLocaleDateString('es-CL') : '—'}</b>${t.secNumero ? ` · N° ${esc(t.secNumero)}` : ''}<br>
+          ${!pendiente ? `${t.secEstado === 'rechazado' ? 'Motivo: ' + esc(t.secMotivoRechazo || '—') + '<br>' : ''}Revisado por ${esc(t.secRevisadoPorNombre || '—')} el ${fmtFecha(t.secRevisadoAt)}<br>` : ''}
+          ${doc ? `<a href="${doc}" target="_blank" rel="noopener"><img src="${doc}" style="width:110px;height:80px;object-fit:cover;border-radius:6px;margin-top:6px;"></a><br><a href="${doc}" target="_blank" rel="noopener">Ver certificado en grande</a>` : '<i>Sin documento</i>'}
+        </div>
+        ${pendiente ? `
+          <div class="actions">
+            <button class="btn-accent-sm" onclick="decidirSec('${t.id}','aprobar')">Aprobar</button>
+            <button class="btn-danger" onclick="decidirSec('${t.id}','rechazar')">Rechazar</button>
+          </div>` : ''}
+      </div>`;
+    }).join('');
+  } catch (e) {
+    el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
+  }
+}
+
+async function decidirSec(id, decision) {
+  let motivo = '';
+  if (decision === 'rechazar') {
+    motivo = (prompt('Motivo del rechazo (lo verá el técnico):', 'La foto no se lee bien') || '').trim();
+    if (!motivo) return;
+  } else if (!confirm('¿Aprobar este certificado? El técnico podrá tomar trabajos SEC hasta su fecha de vencimiento.')) return;
+  try {
+    await apiFetch(`/soporte/sec/${id}/decidir`, { method: 'PATCH', body: JSON.stringify({ decision, motivo }) });
+    cargarSec(); cargarDashboard();
+  } catch (e) { alert('Error: ' + e.message); }
 }
 
 // ── Mensajes (consultas de clientes y técnicos) ────────

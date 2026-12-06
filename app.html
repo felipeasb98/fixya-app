@@ -724,7 +724,7 @@ textarea.inp{resize:none;}
      TÉCNICO — HOME
 ════════════════════════════════════════════ -->
 <div class="screen" id="s-tec-home">
-<div class="status"><span>9:41</span><span>👷 Carlos M. ⭐4.9</span><span>📶</span></div>
+<div class="status"><span>9:41</span><span id="tec-home-status">👷</span><span>📶</span></div>
 <div class="wrap">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
     <div>
@@ -1169,12 +1169,12 @@ textarea.inp{resize:none;}
      CLIENTE — HOME
 ════════════════════════════════════════════ -->
 <div class="screen" id="s-cli-home">
-<div class="status"><span>9:41</span><span>🏠 María G.</span><span>📶</span></div>
+<div class="status"><span>9:41</span><span id="cli-home-status">🏠</span><span>📶</span></div>
 <div class="wrap">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
     <div>
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:2px;">
-        <div class="ttl" style="font-size:19px;">Hola, María 👋</div>
+        <div class="ttl" id="cli-home-saludo" style="font-size:19px;">Hola 👋</div>
         <span onclick="go('s0')" style="font-size:11px;color:var(--muted);cursor:pointer;padding:3px 8px;border-radius:99px;border:.5px solid var(--border);">← Salir</span>
       </div>
       <div style="font-size:12px;color:var(--muted);">¿Qué necesitas reparar hoy?</div>
@@ -3105,7 +3105,8 @@ async function enviarReporteFaltante() {
     return;
   }
   const detalle = 'Faltó: ' + Array.from(repMats).map(i => _faltanteItems[i] || ('Ítem ' + i)).join(', ');
-  await cambiarEstado('reportar-faltante', 'POST', { detalle }).catch(() => null);
+  const res = await cambiarEstado('reportar-faltante', 'POST', { detalle });
+  if (!res) return; // cambiarEstado ya mostró el error: no se dice "enviado"
   showSuccess('Reporte enviado al técnico.');
   go('cli-verificar-mat');
 }
@@ -3196,17 +3197,29 @@ function removeMuro(i) {
   calcPintura();
 }
 
+const MAX_M2_PINTURA = 20; // el catálogo dice "Máx 20 m²"
 function confirmPintura() {
   const { totalM2 } = calcPintura();
+  if (totalM2 > MAX_M2_PINTURA) {
+    showError('El máximo por solicitud es ' + MAX_M2_PINTURA + ' m². Reduce las medidas o divide el trabajo en dos solicitudes.');
+    return;
+  }
   cotNombre = 'Pintura de muros (' + totalM2.toFixed(1) + ' m²)';
   cotMO = Math.max(totalM2 * MO_M2, MO_MIN_PINTURA);
-  if (pinModo === 'asap') cotMO = cotMO;
-  cotMat = 0; cotPlazo = 48; cotDur = '2–4 hrs'; cliUrg = 1.0; schedModo = 'agenda';
+  cotMat = 0; cotPlazo = 48; cotDur = '2–4 hrs'; cliUrg = 1.0;
+  // Antes siempre quedaba "agendado" (con el día y horario que hubiera quedado de
+  // otra cotización) aunque el cliente eligiera "Lo antes posible".
+  schedModo = pinModo === 'asap' ? 'asap' : 'agenda';
   pinDesgloseAbierto = false;
   const pb = document.getElementById('pin-desglose-body');
   const pbt = document.getElementById('pin-detalle-btn');
   if (pb) pb.style.display = 'none';
   if (pbt) pbt.textContent = 'Detalle ›';
+  if (pinModo === 'agenda') {
+    // Agendar necesita elegir día y horario: eso se hace en la pantalla de cotización
+    selTrabajo(cotNombre, cotMO, 0, 48, '2–4 hrs', 'agenda');
+    return;
+  }
   go('cli-foto-solicitud');
 }
 
@@ -4065,6 +4078,17 @@ function actualizarUIConPerfil() {
   const perfil = Session.perfil();
   if (!perfil) return;
 
+  // Saludo y barra superior con el nombre real (antes decían fijo "María" y
+  // "Carlos M. ⭐4.9" para cualquier usuario)
+  const partes = String(perfil.nombre || '').trim().split(/\s+/).filter(Boolean);
+  if (partes.length) {
+    const corto = partes[0] + (partes[1] ? ' ' + partes[1][0].toUpperCase() + '.' : '');
+    const poner = (id, txt) => { const e = document.getElementById(id); if (e) e.textContent = txt; };
+    poner('cli-home-saludo', 'Hola, ' + partes[0] + ' 👋');
+    poner('cli-home-status', '🏠 ' + corto);
+    poner('tec-home-status', '👷 ' + corto + (perfil.ratingPromedio !== undefined ? ' ⭐' + parseFloat(perfil.ratingPromedio || 0).toFixed(1) : ''));
+  }
+
   const elNombreCli = document.getElementById('cli-perfil-nombre');
   if (elNombreCli) elNombreCli.textContent = perfil.nombre || '';
 
@@ -4745,6 +4769,7 @@ async function actualizarCardSolActiva() {
       total: sol.total || data.totalEstimado || 0,          // preservar total original
       tecnicoId: data.tecnicoId || sol.tecnicoId,
       tecnicoNombre: data.tecnico?.nombre || sol.tecnicoNombre,
+      materialesConfirmados: !!data.materialesConfirmados,
     }));
   } catch {}
 
@@ -4752,13 +4777,20 @@ async function actualizarCardSolActiva() {
   container.style.display = '';
   const el = (id) => document.getElementById(id);
   if (el('cli-home-sol-trabajo')) el('cli-home-sol-trabajo').textContent = s.trabajo || '—';
-  if (s.fotoMateriales) {
+  if (s.fotoMateriales && !s.materialesConfirmados) {
     if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '📸 Verifica los materiales del técnico';
     if (el('cli-home-sol-estado')) { el('cli-home-sol-estado').textContent = '🔵 Verificando'; el('cli-home-sol-estado').className = 'tag tb'; }
   } else if ((s.tecnicoId || s.tecnicoNombre) && s.agendado && s.estado === 'CONFIRMADO') {
     // Agendado y aún no sale: mostrar la fecha en vez de "en camino"
     if (el('cli-home-sol-tecnico')) el('cli-home-sol-tecnico').textContent = (s.tecnicoNombre || 'Técnico') + ' · Agendado';
     if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '📅 ' + (s.fechaAgendada || 'Fecha agendada') + (s.bloqueAgendado ? ' · ' + s.bloqueAgendado : '');
+  } else if ((s.tecnicoId || s.tecnicoNombre) && s.estado === 'EN_TRABAJO') {
+    // Antes decía "viene en camino" también cuando ya estaba trabajando
+    if (el('cli-home-sol-tecnico')) el('cli-home-sol-tecnico').textContent = (s.tecnicoNombre || 'Técnico') + ' · Trabajando';
+    if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '🔧 Tu técnico está trabajando';
+  } else if ((s.tecnicoId || s.tecnicoNombre) && s.estado === 'ESPERANDO_CONF') {
+    if (el('cli-home-sol-tecnico')) el('cli-home-sol-tecnico').textContent = (s.tecnicoNombre || 'Técnico') + ' · Terminó';
+    if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '✅ El técnico terminó. Confirma el trabajo';
   } else if (s.tecnicoId || s.tecnicoNombre) {
     if (el('cli-home-sol-tecnico')) el('cli-home-sol-tecnico').textContent = (s.tecnicoNombre || 'Técnico') + ' · En camino';
     if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '🚗 El técnico viene en camino';
@@ -4783,7 +4815,15 @@ async function cancelarSolicitudActiva() {
 
   try {
     await apiFetch('/solicitudes/' + sol.id + '/cancelar', { method: 'PATCH', body: JSON.stringify({ motivo: 'Cancelado por el cliente' }) });
-  } catch {}
+  } catch (e) {
+    // Si el servidor la rechazó (p. ej. el trabajo ya está en curso) no se dice
+    // "cancelada" ni se borra nada. Solo se limpia si la solicitud ya no existe
+    // o ya no es de esta cuenta (dato viejo en el teléfono).
+    if (!(e && (e.status === 403 || e.status === 404))) {
+      showError((e && e.message) || 'No se pudo cancelar la solicitud');
+      return;
+    }
+  }
 
   localStorage.removeItem('fx_solicitud_activa');
   localStorage.removeItem('fx_fotos_solicitud');
@@ -4796,11 +4836,13 @@ async function cancelarSolicitudActiva() {
 function irASolicitudActiva() {
   const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
   if (!sol.id) return;
-  if (sol.fotoMateriales) {
+  if (sol.fotoMateriales && !sol.materialesConfirmados) {
     go('cli-verificar-mat');
     setTimeout(() => startTimer('tmr-cli', 10 * 60), 300);
     return;
   }
+  if (sol.estado === 'ESPERANDO_CONF') { go('cli-rating'); return; }
+  if (sol.estado === 'EN_TRABAJO') { go('cli-en-ejecucion'); return; }
   if (sol.tecnicoId || sol.tecnicoNombre) {
     actualizarPantallaEnCamino();
     go('cli-en-camino');
@@ -5891,6 +5933,21 @@ function conectarSocketCliente() {
       setTimeout(() => go('cli-rating'), 800);
     });
 
+    // El técnico canceló el trabajo (antes la app del cliente no se enteraba)
+    socket.on('notif:trabajo_cancelado', (data) => {
+      showError('✖️ ' + ((data && data.titulo) || 'Tu técnico canceló el trabajo'));
+      const id = data && data.solicitudId;
+      const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+      if (id && sol.id === id) {
+        localStorage.removeItem('fx_solicitud_activa');
+        localStorage.removeItem('fx_fotos_solicitud');
+        clearInterval(window._pollingPostulantes);
+        const FLUJO = ['s-cli-tecnicos','s-cli-en-camino','s-cli-verificar-mat','s-cli-en-ejecucion','s-cli-reporte-faltante'];
+        if (FLUJO.includes(document.querySelector('.screen.active')?.id || '')) go('cli-home');
+      }
+      if (typeof actualizarCardSolActiva === 'function') actualizarCardSolActiva();
+    });
+
     // Chat con el técnico (antes registrarSocketChat nunca se llamaba y no se escuchaban mensajes)
     if (typeof registrarSocketChat === 'function') registrarSocketChat(socket);
     window._fixya_socket = socket;
@@ -6082,6 +6139,26 @@ function conectarSocket() {
       showSuccess('🎉 El cliente confirmó el trabajo. ¡Califícalo!');
       if (typeof poblarTecRating === 'function') poblarTecRating();
       go('tec-rating');
+    });
+
+    // El cliente canceló el trabajo (antes la app del técnico no se enteraba y
+    // seguía mostrando el trabajo hasta que intentaba avanzar)
+    socket.on('notif:trabajo_cancelado', (data) => {
+      agregarNotif('tec', { icono: '✖️', color: 'var(--red)', titulo: 'Trabajo cancelado', desc: (data && data.cuerpo) || 'El cliente canceló el trabajo' });
+      showError('✖️ El cliente canceló el trabajo.');
+      const id = data && data.solicitudId;
+      if (id && getSolicitudActiva().id === id) {
+        localStorage.removeItem('fx_solicitud_activa');
+        const FLUJO = ['s-tec-en-camino','s-tec-mat-verificar','s-tec-faltante','s-tec-en-trabajo','s-tec-cierre','s-tec-mod-tarifa'];
+        if (FLUJO.includes(document.querySelector('.screen.active')?.id || '')) go('tec-home');
+      }
+      cargarMisTrabajos();
+    });
+
+    // El cliente reportó un material faltante (antes el aviso no se mostraba)
+    socket.on('notif:reporte_faltante', (data) => {
+      agregarNotif('tec', { icono: '⚠️', color: 'var(--red)', titulo: 'El cliente reportó un faltante', desc: (data && data.cuerpo) || '' });
+      showError('⚠️ El cliente reportó un material faltante: ' + ((data && data.cuerpo) || ''));
     });
 
     // Chat con el cliente
@@ -7278,11 +7355,8 @@ async function cancelarTrabajo() {
   if (!confirm('¿Confirmas que quieres retirarte?\n\nNo habrá penalización. El cliente será notificado.')) return;
 
   const res = await cambiarEstado('cancelar', 'PATCH', { motivo: 'Técnico se retiró sin penalización' });
-  if (res) {
-    showSuccess('Trabajo cancelado. El cliente fue notificado.');
-  } else {
-    showSuccess('Trabajo cancelado.');
-  }
+  if (!res) return; // cambiarEstado ya mostró el error: el trabajo sigue activo
+  showSuccess('Trabajo cancelado. El cliente fue notificado.');
   localStorage.removeItem('fx_solicitud_activa');
   go('tec-home');
 }

@@ -3906,12 +3906,20 @@ async function apiFetch(path, options = {}) {
     // petición, no de la sesión: antes también cerraba la sesión.
     res = await makeReq(newToken);
     const data2 = await res.json().catch(() => ({}));
-    if (!res.ok) throw { status: res.status, message: data2.error || 'Error en la solicitud' };
+    if (!res.ok) throw { status: res.status, message: _mensajeError(data2) };
     return data2;
   }
 
-  if (!res.ok) throw { status: res.status, message: data.error || 'Error en la solicitud' };
+  if (!res.ok) throw { status: res.status, message: _mensajeError(data) };
   return data;
+}
+
+// Mensaje de error de la API. Las rutas con express-validator devuelven solo
+// `errors: [{ msg }]` (sin `error`): sin esto el usuario veía "Error en la solicitud".
+function _mensajeError(d) {
+  if (d && d.error) return d.error;
+  if (d && Array.isArray(d.errors) && d.errors[0] && d.errors[0].msg) return d.errors[0].msg;
+  return 'Error en la solicitud';
 }
 
 // ── Modal de re-login inline (sin salir de la pantalla actual) ─
@@ -4359,7 +4367,9 @@ async function submitRegTec() {
         password:    pass,
         telefono:    document.getElementById('rt-tel')?.value?.trim(),
         rut:         document.getElementById('rt-rut')?.value?.trim(),
-        rubros:      typeof rubrosSel !== 'undefined' ? Array.from(rubrosSel) : [],
+        // "Gas (SEC)" no es un rubro de la BD: el gas es parte de gasfitería (la
+        // certificación SEC se sube y aprueba aparte, desde el perfil).
+        rubros:      typeof rubrosSel !== 'undefined' ? Array.from(new Set(Array.from(rubrosSel).map(r => r === 'gas' ? 'gasfiteria' : r))) : [],
         banco:       document.getElementById('rt-banco')?.value?.trim(),
         tipoCuenta:  document.getElementById('rt-tipo-cuenta')?.value?.trim(),
         numeroCuenta: document.getElementById('rt-ncuenta')?.value?.trim(),
@@ -5983,7 +5993,7 @@ function conectarSocket() {
     socket.on('connect', () => {
       console.log('[FixYa] Socket tecnico conectado:', socket.id);
       socket.emit('tecnico:disponible', true);
-      actualizarBadgeNotif('tec', 0);
+      actualizarBadgeNotif('tec', contarNotifsSinLeer('tec'));
     });
 
     socket.on('connect_error', async (err) => {
@@ -7053,7 +7063,8 @@ async function cambiarEstado(endpoint, method = 'PATCH', body = {}) {
 function agregarNotif(tipo, { icono, color, titulo, desc }) {
   const key = 'fx_notif_' + tipo;
   const lista = JSON.parse(localStorage.getItem(key) || '[]');
-  lista.unshift({ icono, color, titulo, desc, ts: Date.now() });
+  // Si la pantalla de notificaciones ya está abierta, nace leída
+  lista.unshift({ icono, color, titulo, desc, ts: Date.now(), leida: !!document.querySelector('#s-' + tipo + '-notif.active') });
   if (lista.length > 30) lista.pop();
   localStorage.setItem(key, JSON.stringify(lista));
   renderNotifs(tipo);
@@ -7094,6 +7105,23 @@ function limpiarNotifs(tipo) {
   actualizarBadgeNotif(tipo, 0);
 }
 
+// Cantidad de notificaciones sin leer guardadas
+function contarNotifsSinLeer(tipo) {
+  try { return JSON.parse(localStorage.getItem('fx_notif_' + tipo) || '[]').filter(n => !n.leida).length; } catch { return 0; }
+}
+
+// Al abrir la pantalla de notificaciones, todas pasan a leídas y baja la campana
+function marcarNotifsLeidas(tipo) {
+  const key = 'fx_notif_' + tipo;
+  let lista;
+  try { lista = JSON.parse(localStorage.getItem(key) || '[]'); } catch { return; }
+  if (lista.some(n => !n.leida)) {
+    lista.forEach(n => { n.leida = true; });
+    localStorage.setItem(key, JSON.stringify(lista));
+  }
+  actualizarBadgeNotif(tipo, 0);
+}
+
 function actualizarBadgeNotif(tipo, count) {
   // Buscar el badge de notificaciones según tipo
   const badgeId = tipo === 'tec' ? 'tec-notif-badge' : 'cli-notif-badge';
@@ -7117,7 +7145,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Renderizar notifs al abrir la pantalla
   const observer = new MutationObserver(() => {
     const tecNotif = document.querySelector('#s-tec-notif.active');
-    if (tecNotif) renderNotifs('tec');
+    if (tecNotif) { renderNotifs('tec'); marcarNotifsLeidas('tec'); }
   });
   observer.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['class'] });
 });

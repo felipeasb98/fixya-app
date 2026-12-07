@@ -846,6 +846,7 @@ textarea.inp{resize:none;}
   </div>
   <button onclick="abrirChatTrabajo()" style="width:100%;padding:9px;background:rgba(77,158,255,.07);border:.5px solid rgba(77,158,255,.2);border-radius:10px;font-size:12px;font-weight:600;color:var(--blue);cursor:pointer;margin-bottom:8px;">💬 Chatear con el cliente</button>
   <button class="btn btn-g" onclick="tecLlego()">📍 Llegué — verificar materiales →</button>
+  <button onclick="cancelarTrabajo()" style="width:100%;margin-top:8px;padding:9px;background:rgba(255,77,109,.08);border:.5px solid rgba(255,77,109,.25);border-radius:10px;color:var(--red);font-size:12px;font-weight:600;cursor:pointer;">✕ No puedo ir</button>
 </div>
 </div>
 
@@ -2273,7 +2274,7 @@ textarea.inp{resize:none;}
         <span class="faq-arrow" style="color:var(--muted);transition:transform .2s;">›</span>
       </div>
       <div class="faq-body" style="display:none;padding:0 15px 13px;font-size:12px;color:var(--muted);line-height:1.65;">
-        Sí, puedes cancelar sin costo antes de que el técnico acepte el trabajo. Una vez que el técnico está en camino, puede aplicar una tarifa mínima por el desplazamiento.
+        Sí. Si aún no pagas, no se cobra nada. Ya pagado, se te devuelve todo mientras el técnico no salga (trabajos agendados: hasta 12 horas antes). Si va en camino tienes 5 minutos de gracia; después, y también si rechazas un ajuste de tarifa y el técnico se retira, se cobra un cargo de visita de $5.000 y se te devuelve el resto. Con el trabajo en curso no se cancela desde la app: escríbenos a soporte.
       </div>
     </div>
 
@@ -4838,6 +4839,14 @@ async function actualizarCardSolActiva() {
 }
 
 // ── Cancelar solicitud activa ─────────────────────────────────
+// Pregunta al servidor qué pasa si se cancela ahora (cargo y devolución) y
+// pide confirmación mostrándolo. Devuelve false si el cliente se arrepiente.
+async function confirmarCancelacion(solicitudId) {
+  const v = await apiFetch('/solicitudes/' + solicitudId + '/cancelacion');
+  if (!v.permitido) { const e = new Error(v.mensaje); e.status = v.status; throw e; }
+  return confirm('¿Cancelar la solicitud?\n\n' + v.mensaje);
+}
+
 async function cancelarSolicitudActiva() {
   const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
   if (!sol.id) {
@@ -4847,12 +4856,11 @@ async function cancelarSolicitudActiva() {
     return;
   }
 
-  const confirmar = confirm('¿Cancelar la solicitud?\n\nSi ya hay un técnico en camino se aplicará la política de cancelación.');
-  if (!confirmar) return;
-
   let aviso = 'Solicitud cancelada';
   try {
-    await apiFetch('/solicitudes/' + sol.id + '/cancelar', { method: 'PATCH', body: JSON.stringify({ motivo: 'Cancelado por el cliente' }) });
+    if (!(await confirmarCancelacion(sol.id))) return;
+    const r = await apiFetch('/solicitudes/' + sol.id + '/cancelar', { method: 'PATCH', body: JSON.stringify({ motivo: 'Cancelado por el cliente' }) });
+    aviso = (r && r.message) || aviso;
   } catch (e) {
     // Si el servidor la rechazó (p. ej. el trabajo ya está en curso) no se dice
     // "cancelada" ni se borra nada. Solo se limpia si la solicitud ya no existe
@@ -5103,7 +5111,12 @@ function renderizarMisTrabajos() {
       '<div style="display:flex;justify-content:space-between;align-items:center;">' +
       '<div><div style="font-size:10px;color:var(--muted);">Tú recibes</div>' +
       '<div style="font-family:\'JetBrains Mono\';font-size:18px;font-weight:800;color:var(--accent);">' + fmt(neto) + '</div></div>' +
-      boton + '</div></div>';
+      boton + '</div>' +
+      // Antes de partir el técnico puede bajarse (la penalización la decide el servidor)
+      (t.estado === 'CONFIRMADO'
+        ? '<button onclick="cancelarTrabajo(\'' + t.id + '\')" style="width:100%;margin-top:8px;padding:7px;background:rgba(255,77,109,.07);border:.5px solid rgba(255,77,109,.2);border-radius:8px;color:var(--red);font-size:11px;font-weight:600;cursor:pointer;">✕ No puedo hacer este trabajo</button>'
+        : '') +
+      '</div>';
   }).join('');
 }
 
@@ -5205,7 +5218,7 @@ async function cargarMisPagos() {
       const nombre = p.solicitud?.trabajo || 'Trabajo';
       const codigo = p.solicitud?.codigo || '';
       const fecha = new Date(p.createdAt).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' });
-      const tipo = p.tipo === 'adicional' ? ' · Adicional' : '';
+      const tipo = p.tipo === 'adicional' ? ' · Adicional' : p.tipo === 'cargo_visita' ? ' · Cargo de visita' : '';
       const pagado = p.estado === 'LIBERADO';
       // Un pago reembolsado o en disputa no es plata "pendiente" para el técnico
       const tag = pagado ? '<span class="tag tg" style="font-size:9px;">Pagado</span>'
@@ -5584,16 +5597,16 @@ async function cargarHistorial() {
 }
 
 async function cancelarDesdeHistorial(solicitudId) {
-  if (!confirm('¿Cancelar esta solicitud?')) return;
   try {
-    await apiFetch('/solicitudes/' + solicitudId + '/cancelar', { method: 'PATCH', body: JSON.stringify({ motivo: 'Cancelado por el cliente' }) });
+    if (!(await confirmarCancelacion(solicitudId))) return;
+    const r = await apiFetch('/solicitudes/' + solicitudId + '/cancelar', { method: 'PATCH', body: JSON.stringify({ motivo: 'Cancelado por el cliente' }) });
     const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
     if (sol.id === solicitudId) {
       localStorage.removeItem('fx_solicitud_activa');
       localStorage.removeItem('fx_fotos_solicitud');
       clearInterval(window._pollingPostulantes);
     }
-    showSuccess('Solicitud cancelada');
+    showSuccess((r && r.message) || 'Solicitud cancelada');
     cargarHistorial();
   } catch(e) {
     showError(e.message || 'No se pudo cancelar');
@@ -5980,13 +5993,22 @@ function conectarSocketCliente() {
 
     // El técnico canceló el trabajo (antes la app del cliente no se enteraba)
     socket.on('notif:trabajo_cancelado', (data) => {
-      showError('✖️ ' + ((data && data.titulo) || 'Tu técnico canceló el trabajo'));
+      showError('✖️ ' + ((data && data.titulo) || 'Tu técnico canceló el trabajo') +
+        (data && data.cuerpo ? '. ' + data.cuerpo : ''));
       const id = data && data.solicitudId;
       const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
       if (id && sol.id === id) {
         localStorage.removeItem('fx_solicitud_activa');
         localStorage.removeItem('fx_fotos_solicitud');
         clearInterval(window._pollingPostulantes);
+        // La solicitud volvió sola a buscar técnico: seguirla con su nuevo número
+        if (data.nuevaSolicitudId) {
+          const nueva = { id: data.nuevaSolicitudId, codigo: data.nuevoCodigo };
+          ['trabajo','total','rubroNombre','matEstimado','agendado','schedModo','fechaAgendada','bloqueAgendado','tieneFotos']
+            .forEach(k => { if (sol[k] !== undefined) nueva[k] = sol[k]; });
+          localStorage.setItem('fx_solicitud_activa', JSON.stringify(nueva));
+          if (typeof Solicitud !== 'undefined') Solicitud.id = nueva.id;
+        }
         const FLUJO = ['s-cli-tecnicos','s-cli-en-camino','s-cli-verificar-mat','s-cli-en-ejecucion','s-cli-reporte-faltante'];
         if (FLUJO.includes(document.querySelector('.screen.active')?.id || '')) go('cli-home');
       }
@@ -6190,7 +6212,7 @@ function conectarSocket() {
     // seguía mostrando el trabajo hasta que intentaba avanzar)
     socket.on('notif:trabajo_cancelado', (data) => {
       agregarNotif('tec', { icono: '✖️', color: 'var(--red)', titulo: 'Trabajo cancelado', desc: (data && data.cuerpo) || 'El cliente canceló el trabajo' });
-      showError('✖️ El cliente canceló el trabajo.');
+      showError('✖️ ' + ((data && data.cuerpo) || 'El cliente canceló el trabajo.'));
       const id = data && data.solicitudId;
       if (id && getSolicitudActiva().id === id) {
         localStorage.removeItem('fx_solicitud_activa');
@@ -7414,13 +7436,23 @@ async function tecTermino() {
 // ════════════════════════════════════════════════════════════
 // TÉCNICO — Cancelar trabajo
 // ════════════════════════════════════════════════════════════
-async function cancelarTrabajo() {
-  if (!confirm('¿Confirmas que quieres retirarte?\n\nNo habrá penalización. El cliente será notificado.')) return;
-
-  const res = await cambiarEstado('cancelar', 'PATCH', { motivo: 'Técnico se retiró sin penalización' });
-  if (!res) return; // cambiarEstado ya mostró el error: el trabajo sigue activo
+// idTrabajo: el elegido en "Mis trabajos"; sin él, el trabajo activo
+async function cancelarTrabajo(idTrabajo) {
+  const id = idTrabajo || getSolicitudActiva().id;
+  if (!id) return;
+  try {
+    // El servidor dice qué pasa si se retira ahora (penalización, cargo de visita)
+    const v = await apiFetch('/solicitudes/' + id + '/cancelacion');
+    if (!v.permitido) { showError(v.mensaje); return; }
+    if (!confirm('¿Confirmas que quieres retirarte?\n\n' + v.mensaje)) return;
+    await apiFetch('/solicitudes/' + id + '/cancelar', { method: 'PATCH', body: JSON.stringify({ motivo: 'Cancelado por el técnico' }) });
+  } catch (e) {
+    showError((e && e.message) || 'No se pudo cancelar'); // el trabajo sigue activo
+    return;
+  }
   showSuccess('Trabajo cancelado. El cliente fue notificado.');
-  localStorage.removeItem('fx_solicitud_activa');
+  if (getSolicitudActiva().id === id) localStorage.removeItem('fx_solicitud_activa');
+  cargarMisTrabajos();
   go('tec-home');
 }
 
@@ -7614,7 +7646,7 @@ async function respTarifa(decision) {
   const aceptar = decision === 'acepta';
 
   if (!aceptar) {
-    if (!confirm('Rechazaste la tarifa.\n\n¿El técnico se retira sin penalización?')) return;
+    if (!confirm('¿Rechazar la nueva tarifa?\n\nEl técnico puede seguir con el precio original o retirarse. Si se retira, se cobra un cargo de visita de $5.000 y se te devuelve el resto.')) return;
   }
 
   const res = await cambiarEstado('resp-tarifa', 'PATCH', {

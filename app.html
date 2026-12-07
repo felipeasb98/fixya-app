@@ -4850,22 +4850,25 @@ async function cancelarSolicitudActiva() {
   const confirmar = confirm('¿Cancelar la solicitud?\n\nSi ya hay un técnico en camino se aplicará la política de cancelación.');
   if (!confirmar) return;
 
+  let aviso = 'Solicitud cancelada';
   try {
     await apiFetch('/solicitudes/' + sol.id + '/cancelar', { method: 'PATCH', body: JSON.stringify({ motivo: 'Cancelado por el cliente' }) });
   } catch (e) {
     // Si el servidor la rechazó (p. ej. el trabajo ya está en curso) no se dice
     // "cancelada" ni se borra nada. Solo se limpia si la solicitud ya no existe
-    // o ya no es de esta cuenta (dato viejo en el teléfono).
-    if (!(e && (e.status === 403 || e.status === 404))) {
+    // o ya no es de esta cuenta (dato viejo en el teléfono). 410: ya estaba
+    // cancelada o terminada.
+    if (!(e && (e.status === 403 || e.status === 404 || e.status === 410))) {
       showError((e && e.message) || 'No se pudo cancelar la solicitud');
       return;
     }
+    if (e.status === 410) aviso = e.message;
   }
 
   localStorage.removeItem('fx_solicitud_activa');
   localStorage.removeItem('fx_fotos_solicitud');
   clearInterval(window._pollingPostulantes);
-  showSuccess('Solicitud cancelada');
+  showSuccess(aviso);
   go('cli-home');
 }
 
@@ -5204,8 +5207,12 @@ async function cargarMisPagos() {
       const fecha = new Date(p.createdAt).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' });
       const tipo = p.tipo === 'adicional' ? ' · Adicional' : '';
       const pagado = p.estado === 'LIBERADO';
-      const tag = pagado ? '<span class="tag tg" style="font-size:9px;">Pagado</span>' : '<span class="tag ta" style="font-size:9px;">Pendiente</span>';
-      const valClass = pagado ? 'rv rg' : 'rv ra';
+      // Un pago reembolsado o en disputa no es plata "pendiente" para el técnico
+      const tag = pagado ? '<span class="tag tg" style="font-size:9px;">Pagado</span>'
+        : p.estado === 'REEMBOLSADO' ? '<span class="tag tr" style="font-size:9px;">Reembolsado</span>'
+        : p.estado === 'DISPUTADO' ? '<span class="tag tr" style="font-size:9px;">En revisión</span>'
+        : '<span class="tag ta" style="font-size:9px;">Pendiente</span>';
+      const valClass = pagado ? 'rv rg' : (p.estado === 'REEMBOLSADO' || p.estado === 'DISPUTADO') ? 'rv rr' : 'rv ra';
       const disputaAbierta = p.solicitud?.disputaEstado === 'abierta';
       return '<div style="border-bottom:.5px solid var(--border);"><div class="row" style="padding:11px 13px;"><div><div style="font-size:13px;font-weight:600;">' + _escHtml(nombre + ' · #' + codigo) + '</div>' +
         '<div style="font-size:11px;color:var(--muted);">' + fecha + tipo + '</div></div>' +
@@ -5563,7 +5570,7 @@ async function cargarHistorial() {
           (Date.now() - new Date(s.clienteConfirmoAt).getTime()) < 48 * 60 * 60 * 1000 && !s.disputaEstado;
         return '<div style="border-bottom:.5px solid var(--border);">' +
           '<div class="row" style="padding:11px 13px;cursor:' + (esActivo ? 'pointer' : 'default') + ';"' +
-          (esActivo ? ' onclick="verSolicitudHistorial(\'' + s.id + '\',\'' + s.estado + '\')"' : '') + '>' +
+          (esActivo ? ' onclick="verSolicitudHistorial(\'' + s.id + '\',\'' + s.estado + '\',' + (s.materialesConfirmados ? 'true' : 'false') + ')"' : '') + '>' +
           '<div><div style="font-size:13px;font-weight:600;">' + _escHtml((s.trabajo || 'Servicio') + tec) + '</div>' +
           '<div style="font-size:11px;color:var(--muted);">' + fecha + ' · ' + _escHtml(s.codigo) + '</div></div>' +
           '<div>' + estadoLabel(s.estado) + '</div></div>' +
@@ -5593,7 +5600,7 @@ async function cancelarDesdeHistorial(solicitudId) {
   }
 }
 
-function verSolicitudHistorial(id, estado) {
+function verSolicitudHistorial(id, estado, materialesConfirmados) {
   // Cargar esta solicitud como activa y navegar a pantalla correcta
   const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
   if (sol.id !== id) {
@@ -5606,7 +5613,8 @@ function verSolicitudHistorial(id, estado) {
     if (typeof actualizarPantallaEnCamino === 'function') actualizarPantallaEnCamino();
     go('cli-en-camino');
   } else if (estado === 'EN_TRABAJO') {
-    go('cli-verificar-mat');
+    // Si ya confirmó los materiales no se le vuelve a pedir
+    go(materialesConfirmados ? 'cli-en-ejecucion' : 'cli-verificar-mat');
   } else if (estado === 'ESPERANDO_CONF') {
     go('cli-rating');
   }

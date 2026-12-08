@@ -4856,13 +4856,40 @@ async function actualizarCardSolActiva() {
   }
 }
 
+// ── Pregunta de sí o no dentro de la app ──────────────────────
+// En vez del confirm() del navegador: algunas vistas web no lo muestran y
+// responden "Cancelar" solas, así que no se podía cancelar nada.
+function preguntar(titulo, mensaje, textoSi) {
+  return new Promise(resolve => {
+    if (document.getElementById('modal-preguntar')) return resolve(false);
+    const overlay = document.createElement('div');
+    overlay.id = 'modal-preguntar';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:3000;display:flex;align-items:flex-end;justify-content:center;';
+    overlay.innerHTML =
+      '<div role="dialog" aria-modal="true" style="background:var(--card);border-radius:20px 20px 0 0;padding:24px 20px 36px;width:100%;max-width:420px;">' +
+      '<div style="width:36px;height:4px;background:rgba(255,255,255,.15);border-radius:99px;margin:0 auto 18px;"></div>' +
+      '<div data-titulo style="font-size:17px;font-weight:800;margin-bottom:8px;"></div>' +
+      '<div data-mensaje style="font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:18px;"></div>' +
+      '<button data-si class="btn btn-r" style="margin-bottom:8px;"></button>' +
+      '<button data-no style="width:100%;padding:12px;border-radius:12px;background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.13);color:rgba(240,244,255,.8);font-family:\'Syne\',sans-serif;font-size:14px;font-weight:700;cursor:pointer;">Volver</button>' +
+      '</div>';
+    overlay.querySelector('[data-titulo]').textContent = titulo;
+    overlay.querySelector('[data-mensaje]').textContent = mensaje;
+    overlay.querySelector('[data-si]').textContent = textoSi;
+    const responder = (si) => { overlay.remove(); resolve(si); };
+    overlay.querySelector('[data-si]').onclick = () => responder(true);
+    overlay.querySelector('[data-no]').onclick = () => responder(false);
+    document.body.appendChild(overlay);
+  });
+}
+
 // ── Cancelar solicitud activa ─────────────────────────────────
 // Pregunta al servidor qué pasa si se cancela ahora (cargo y devolución) y
 // pide confirmación mostrándolo. Devuelve false si el cliente se arrepiente.
 async function confirmarCancelacion(solicitudId) {
   const v = await apiFetch('/solicitudes/' + solicitudId + '/cancelacion');
   if (!v.permitido) { const e = new Error(v.mensaje); e.status = v.status; throw e; }
-  return confirm('¿Cancelar la solicitud?\n\n' + v.mensaje);
+  return preguntar('¿Cancelar la solicitud?', v.mensaje, 'Sí, cancelar');
 }
 
 async function cancelarSolicitudActiva() {
@@ -7457,7 +7484,7 @@ async function cancelarTrabajo(idTrabajo) {
     // El servidor dice qué pasa si se retira ahora (penalización, cargo de visita)
     const v = await apiFetch('/solicitudes/' + id + '/cancelacion');
     if (!v.permitido) { showError(v.mensaje); return; }
-    if (!confirm('¿Confirmas que quieres retirarte?\n\n' + v.mensaje)) return;
+    if (!(await preguntar('¿Confirmas que quieres retirarte?', v.mensaje, 'Sí, retirarme'))) return;
     await apiFetch('/solicitudes/' + id + '/cancelar', { method: 'PATCH', body: JSON.stringify({ motivo: 'Cancelado por el técnico' }) });
   } catch (e) {
     showError((e && e.message) || 'No se pudo cancelar'); // el trabajo sigue activo
@@ -7659,7 +7686,8 @@ async function respTarifa(decision) {
   const aceptar = decision === 'acepta';
 
   if (!aceptar) {
-    if (!confirm('¿Rechazar la nueva tarifa?\n\nEl técnico puede seguir con el precio original o retirarse. Si se retira, se cobra un cargo de visita de $5.000 y se te devuelve el resto.')) return;
+    const rechaza = await preguntar('¿Rechazar la nueva tarifa?', 'El técnico puede seguir con el precio original o retirarse. Si se retira, se cobra un cargo de visita de $5.000 y se te devuelve el resto.', 'Sí, rechazar');
+    if (!rechaza) return;
   }
 
   const res = await cambiarEstado('resp-tarifa', 'PATCH', {

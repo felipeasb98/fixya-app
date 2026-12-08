@@ -1972,7 +1972,7 @@ textarea.inp{resize:none;}
   </div>
   <div class="card" style="margin-bottom:10px;">
     <div class="row"><span class="rl">Trabajo</span><span class="rv" id="cli-ec-trabajo">—</span></div>
-    <div class="row"><span class="rl">M.O. garantizada</span><span class="rv rg" id="cli-ec-mo">—</span></div>
+    <div class="row"><span class="rl">Total del trabajo</span><span class="rv rg" id="cli-ec-mo">—</span></div>
     <div class="row"><span class="rl">Estado</span><span class="rv"><span class="tag tg" style="font-size:10px;" id="cli-ec-estado">✓ Confirmado</span></span></div>
   </div>
   <div style="padding:10px 12px;background:rgba(77,158,255,.07);border:.5px solid rgba(77,158,255,.2);border-radius:10px;font-size:12px;color:var(--blue);line-height:1.5;margin-bottom:10px;">
@@ -4787,7 +4787,19 @@ function actualizarPantallaEnCamino() {
     const data = r?.solicitud;
     const actual = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
     if (!data || actual.id !== data.id) return;
-    const nueva = { ...actual, estado: data.estado, tecnicoNombre: data.tecnico?.nombre || actual.tecnicoNombre };
+    // Al abrir desde el historial solo se conoce el número: el resto sale de aquí
+    const nueva = {
+      ...actual,
+      estado: data.estado,
+      codigo: data.codigo || actual.codigo,
+      trabajo: data.trabajo || actual.trabajo,
+      total: actual.total || data.totalEstimado || 0,
+      tecnicoId: data.tecnicoId || actual.tecnicoId,
+      tecnicoNombre: data.tecnico?.nombre || actual.tecnicoNombre,
+      agendado: !!data.agendado,
+      fechaAgendada: actual.fechaAgendada || (data.fechaAgendada ? formatFechaCompleta(new Date(data.fechaAgendada)) : null),
+      bloqueAgendado: actual.bloqueAgendado || data.bloqueHorario || null,
+    };
     localStorage.setItem('fx_solicitud_activa', JSON.stringify(nueva));
     pintarEnCamino(nueva);
   }).catch(() => {});
@@ -5710,13 +5722,15 @@ async function cancelarDesdeHistorial(solicitudId) {
 function verSolicitudHistorial(id, estado, materialesConfirmados) {
   // Cargar esta solicitud como activa y navegar a pantalla correcta
   const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+  const conTecnico = ['CONFIRMADO','EN_CAMINO','ACEPTADA'].includes(estado);
   if (sol.id !== id) {
-    localStorage.setItem('fx_solicitud_activa', JSON.stringify({ ...sol, id }));
+    // La pantalla del técnico se llena desde el servidor: no arrastrar datos de otro pedido
+    localStorage.setItem('fx_solicitud_activa', JSON.stringify(conTecnico ? { id, estado } : { ...sol, id }));
   }
   const activos = ['PENDIENTE','CON_POSTULANTES'];
   if (activos.includes(estado)) {
     go('cli-tecnicos');
-  } else if (estado === 'EN_CAMINO' || estado === 'ACEPTADA') {
+  } else if (conTecnico) {
     if (typeof actualizarPantallaEnCamino === 'function') actualizarPantallaEnCamino();
     go('cli-en-camino');
   } else if (estado === 'EN_TRABAJO') {
@@ -6201,7 +6215,8 @@ function conectarSocket() {
         icono: '⚡',
         color: 'var(--red)',
         titulo: 'Nuevo trabajo: ' + (data.trabajo || '—'),
-        desc: (data.comuna || '') + ' · $' + Math.round(data.totalEstimado || 0).toLocaleString('es-CL'),
+        // Lo que recibe el técnico, nunca lo que paga el cliente
+        desc: (data.comuna || '') + ' · $' + montoNetoTecnico(data.totalEstimado || data.moBase || 0).toLocaleString('es-CL'),
       });
       // Solo se agrega a la lista de disponibles: no toca el trabajo en curso
       // (fx_solicitud_activa) ni la alerta que el técnico pueda estar mirando.

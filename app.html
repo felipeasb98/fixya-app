@@ -324,6 +324,10 @@ textarea.inp{resize:none;}
 .sb-on{background:rgba(0,229,160,.1);border:.5px solid rgba(0,229,160,.25);}
 .sb-warn{background:rgba(244,164,41,.1);border:.5px solid rgba(244,164,41,.25);}
 #fotos-scroll::-webkit-scrollbar{display:none;}
+/* Revisión de materiales, en reserva (ver REVISION_MATERIALES) */
+body:not(.con-revision-mat) .mat-rev{display:none !important;}
+body.con-revision-mat .mat-obra{display:none !important;}
+body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
 </style>
 </head>
 <body>
@@ -806,7 +810,7 @@ textarea.inp{resize:none;}
   <div class="hl" style="margin-bottom:9px;">
     <div style="font-size:11px;color:var(--accent);font-weight:700;margin-bottom:5px;">💰 TÚ RECIBES</div>
     <div class="big-n" id="tec-alerta-total">$46.875</div>
-    <div style="font-size:11px;color:var(--muted);margin-top:4px;" id="tec-alerta-mo-desc">M.O. fija garantizada</div>
+    <div style="font-size:11px;color:var(--muted);margin-top:4px;" id="tec-alerta-mo-desc"><span class="mat-rev">M.O. fija garantizada</span><span class="mat-obra">Obra vendida: incluye los materiales, que llevas tú</span></div>
     <div class="desglose">
       <div class="dr"><span class="dl">M.O. fija</span><span class="dv rg" id="tec-alerta-mo">$37.500</span></div>
       <div class="dr" id="tec-alerta-urg-row" style="display:none;"><span class="dl" id="tec-alerta-urg-lbl">Urgencia ×1.10</span><span class="dv ra" id="tec-alerta-urg-val">+$0</span></div>
@@ -837,15 +841,15 @@ textarea.inp{resize:none;}
     <div class="row"><span class="rl">Cliente</span><span class="rv" id="tec-ec-cliente">—</span></div>
     <div class="row"><span class="rl">Dirección</span><span class="rv" id="tec-ec-dir" style="font-size:11px;text-align:right;max-width:60%;">—</span></div>
     <div class="row"><span class="rl">Trabajo</span><span class="rv" id="tec-ec-trabajo">—</span></div>
-    <div class="row"><span class="rl">M.O. garantizada</span><span class="rv rg" id="tec-ec-mo">—</span></div>
-    <div class="row" style="cursor:pointer;" onclick="toggleMatListaTec()"><span class="rl">Materiales a llevar</span><span class="rv ra" id="tec-ec-mat">Ver lista →</span></div>
+    <div class="row"><span class="rl"><span class="mat-rev">M.O. garantizada</span><span class="mat-obra">Tú recibes garantizado</span></span><span class="rv rg" id="tec-ec-mo">—</span></div>
+    <div class="row mat-rev" style="cursor:pointer;" onclick="toggleMatListaTec()"><span class="rl">Materiales a llevar</span><span class="rv ra" id="tec-ec-mat">Ver lista →</span></div>
   </div>
-  <div id="tec-ec-mat-lista" style="display:none;margin-bottom:9px;"></div>
-  <div style="padding:10px 12px;background:rgba(77,158,255,.07);border:.5px solid rgba(77,158,255,.2);border-radius:10px;font-size:12px;color:var(--blue);line-height:1.5;margin-bottom:8px;">
+  <div id="tec-ec-mat-lista" class="mat-rev" style="display:none;margin-bottom:9px;"></div>
+  <div class="mat-rev" style="padding:10px 12px;background:rgba(77,158,255,.07);border:.5px solid rgba(77,158,255,.2);border-radius:10px;font-size:12px;color:var(--blue);line-height:1.5;margin-bottom:8px;">
     📸 Al llegar: sube foto de todos los materiales. El cliente tiene <strong>10 min</strong> para verificar.
   </div>
   <button onclick="abrirChatTrabajo()" style="width:100%;padding:9px;background:rgba(77,158,255,.07);border:.5px solid rgba(77,158,255,.2);border-radius:10px;font-size:12px;font-weight:600;color:var(--blue);cursor:pointer;margin-bottom:8px;">💬 Chatear con el cliente</button>
-  <button class="btn btn-g" onclick="tecLlego()">📍 Llegué — verificar materiales →</button>
+  <button class="btn btn-g" onclick="tecLlego()">📍 Llegué — comenzar trabajo →</button>
   <button onclick="cancelarTrabajo()" style="width:100%;margin-top:8px;padding:9px;background:rgba(255,77,109,.08);border:.5px solid rgba(255,77,109,.25);border-radius:10px;color:var(--red);font-size:12px;font-weight:600;cursor:pointer;">✕ No puedo ir</button>
 </div>
 </div>
@@ -919,16 +923,16 @@ textarea.inp{resize:none;}
 <div class="topbar"><div class="back-btn" onclick="back()">←</div><div class="topbar-title">Trabajo en curso</div></div>
 <div class="wrap">
   <div class="status-badge sb-on"><div style="font-size:16px;">🔨</div><div><div style="font-size:13px;font-weight:700;color:var(--accent);">Técnicos verificados · En ejecución</div><div style="font-size:11px;color:var(--muted);">Tú recibes <span id="tec-ent-monto">—</span></div></div></div>
-  <div class="card" style="margin-bottom:9px;">
+  <div class="card mat-rev" style="margin-bottom:9px;">
     <div style="font-size:10px;color:var(--accent);font-weight:700;margin-bottom:8px;">✅ MATERIALES VERIFICADOS POR CLIENTE</div>
     <div style="display:flex;flex-direction:column;gap:4px;" id="mat-list-verificados"></div>
   </div>
   <div class="hl-a hl" style="margin-bottom:12px;font-size:13px;color:var(--text);line-height:1.6;">
-    💸 <strong>Materiales:</strong> reembolso <strong style="color:var(--accent2);">hoy mismo día</strong> al subir boleta.<br>
-    💰 <strong>Tu M.O. (<span id="tec-ent-monto2">—</span>):</strong> 48 hrs después de terminar el trabajo.
+    <span class="mat-rev">💸 <strong>Materiales:</strong> reembolso <strong style="color:var(--accent2);">hoy mismo día</strong> al subir boleta.<br></span>
+    💰 <strong><span class="mat-rev">Tu M.O.</span><span class="mat-obra">Tu pago</span> (<span id="tec-ent-monto2">—</span>):</strong> 48 hrs después de terminar el trabajo.
   </div>
   <div style="display:flex;gap:8px;">
-    <button class="btn btn-ghost btn-sm" onclick="go('tec-faltante')" style="flex:1;">⚠️ Falta algo</button>
+    <button class="btn btn-ghost btn-sm mat-rev" onclick="go('tec-faltante')" style="flex:1;">⚠️ Falta algo</button>
     <button class="btn btn-g" onclick="go('tec-cierre')" style="flex:2;">Terminé el trabajo →</button>
   </div>
   <button class="btn btn-ghost" style="margin-top:8px;color:var(--accent2);border-color:rgba(244,164,41,.3);" onclick="go('tec-mod-tarifa')">⚠️ El trabajo no se ajusta a lo solicitado</button>
@@ -940,14 +944,14 @@ textarea.inp{resize:none;}
 <div class="status"><span>11:40</span><span>✅ Terminado</span><span>📶</span></div>
 <div class="topbar"><div class="back-btn" onclick="back()">←</div><div class="topbar-title">Trabajo terminado</div></div>
 <div class="wrap">
-  <div class="sub">Sube la foto de término y la boleta para activar el reembolso del mismo día.</div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:12px;">
+  <div class="sub"><span class="mat-rev">Sube la foto de término y la boleta para activar el reembolso del mismo día.</span><span class="mat-obra">Sube la foto del trabajo terminado.</span></div>
+  <div class="mat-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:12px;">
     <div id="btn-foto-terminado" style="padding:14px;background:rgba(0,229,160,.07);border:.5px solid rgba(0,229,160,.22);border-radius:12px;text-align:center;cursor:pointer;" onclick="tecAbrirFotoTerminado()">
       <div style="font-size:26px;margin-bottom:5px;" id="ico-foto-terminado">📸</div>
       <div style="font-size:12px;font-weight:700;color:var(--accent);">Foto terminado</div>
       <div style="font-size:10px;color:var(--muted);margin-top:2px;" id="lbl-foto-terminado">GPS + timestamp</div>
     </div>
-    <div id="btn-foto-boleta-cierre" style="padding:14px;background:rgba(244,164,41,.07);border:.5px solid rgba(244,164,41,.22);border-radius:12px;text-align:center;cursor:pointer;" onclick="tecAbrirFotaBoleta_cierre ? tecAbrirFotaBoleta_cierre() : tecAbrirFotoBoleta()">
+    <div id="btn-foto-boleta-cierre" class="mat-rev" style="padding:14px;background:rgba(244,164,41,.07);border:.5px solid rgba(244,164,41,.22);border-radius:12px;text-align:center;cursor:pointer;" onclick="tecAbrirFotaBoleta_cierre ? tecAbrirFotaBoleta_cierre() : tecAbrirFotoBoleta()">
       <div style="font-size:26px;margin-bottom:5px;" id="ico-foto-boleta">🧾</div>
       <div style="font-size:12px;font-weight:700;color:var(--accent2);">Foto boleta</div>
       <div style="font-size:10px;color:var(--muted);margin-top:2px;" id="lbl-foto-boleta">Reembolso hoy</div>
@@ -959,18 +963,18 @@ textarea.inp{resize:none;}
       <div style="flex:1;position:relative;">
         <img id="cierre-img-terminado" src="" style="width:100%;height:90px;object-fit:cover;border-radius:9px;display:none;">
       </div>
-      <div style="flex:1;position:relative;">
+      <div class="mat-rev" style="flex:1;position:relative;">
         <img id="cierre-img-boleta" src="" style="width:100%;height:90px;object-fit:cover;border-radius:9px;display:none;">
       </div>
     </div>
   </div>
   <div class="card" style="margin-bottom:9px;">
     <div style="font-size:10px;color:var(--muted);font-weight:700;margin-bottom:9px;">RESUMEN DE PAGO</div>
-    <div class="row"><span class="rl">Materiales comprados</span><span class="rv ra" id="cierre-monto-mat">—</span></div>
-    <div class="row"><span class="rl">M.O. fija</span><span class="rv rg" id="cierre-mo">—</span></div>
+    <div class="row mat-rev"><span class="rl">Materiales comprados</span><span class="rv ra" id="cierre-monto-mat">—</span></div>
+    <div class="row mat-rev"><span class="rl">M.O. fija</span><span class="rv rg" id="cierre-mo">—</span></div>
     <div class="row row-total"><span style="font-weight:700;">Tú recibes total</span><span class="rv rg" style="font-size:15px;" id="cierre-total">—</span></div>
     <div style="margin-top:7px;padding:7px 9px;background:rgba(0,229,160,.05);border-radius:8px;font-size:11px;color:var(--accent);line-height:1.5;" id="cierre-timing">
-      💸 Materiales → hoy al subir boleta<br>💰 M.O. → 48 hrs después de terminar
+      <span class="mat-rev">💸 Materiales → hoy al subir boleta<br>💰 M.O. → 48 hrs después de terminar</span><span class="mat-obra">💰 Tu pago → 48 hrs después de terminar</span>
     </div>
   </div>
   <button class="btn btn-g" id="btn-cerrar-trabajo" onclick="cerrarTrabajo()" style="opacity:.4;" disabled>Enviar y cerrar trabajo →</button>
@@ -1571,7 +1575,7 @@ textarea.inp{resize:none;}
   <!-- DESGLOSE — se despliega bajo el bloque de precio, oculto por defecto -->
   <div id="desglose-body" style="display:none;margin-bottom:9px;">
     <div class="card" style="padding:12px 14px;border-top-left-radius:0;border-top-right-radius:0;border-top:none;border-color:rgba(244,164,41,.2);">
-      <div class="row" style="padding:6px 0;"><span class="rl">Materiales estimados</span><span class="rv ra" id="cot-mat">$6.500</span></div>
+      <div class="row" style="padding:6px 0;"><span class="rl">Materiales incluidos</span><span class="rv ra" id="cot-mat">$6.500</span></div>
       <div class="row" style="padding:6px 0;"><span class="rl" id="cot-mo-desc">Mano de obra</span><span class="rv rg" id="cot-tec">$37.500</span></div>
       <div class="row" style="padding:6px 0;display:none;"><span class="rl" style="color:var(--muted);font-size:12px;">Costo de servicio (10%)</span><span class="rv" style="color:var(--muted);font-size:12px;" id="cot-fix">$5.040</span></div>
       <div class="row row-total" style="padding-top:8px;"><span style="font-weight:700;">Total</span><span style="font-family:'JetBrains Mono';font-weight:800;color:var(--accent2);" id="cot-total2">$49.280</span></div>
@@ -1977,7 +1981,7 @@ textarea.inp{resize:none;}
   </div>
   <!-- Solo con el técnico elegido y sin pago: reintentar el pago -->
   <button class="btn btn-a" id="btn-pagar" onclick="iniciarPago()" style="display:none;margin-bottom:10px;">Pagar ahora</button>
-  <div style="padding:10px 12px;background:rgba(77,158,255,.07);border:.5px solid rgba(77,158,255,.2);border-radius:10px;font-size:12px;color:var(--blue);line-height:1.5;margin-bottom:10px;">
+  <div class="mat-rev" style="padding:10px 12px;background:rgba(77,158,255,.07);border:.5px solid rgba(77,158,255,.2);border-radius:10px;font-size:12px;color:var(--blue);line-height:1.5;margin-bottom:10px;">
     📸 El técnico subirá foto de los materiales al llegar. Tendrás <strong>10 min</strong> para verificar.
   </div>
   <button onclick="abrirChatTrabajo()" style="width:100%;padding:10px;background:rgba(77,158,255,.07);border:.5px solid rgba(77,158,255,.2);border-radius:10px;font-size:13px;font-weight:600;color:var(--blue);cursor:pointer;">💬 Chatear con el técnico</button>
@@ -2039,7 +2043,7 @@ textarea.inp{resize:none;}
     </div>
   </div>
   <div style="padding:12px 14px;background:rgba(0,229,160,.06);border:.5px solid rgba(0,229,160,.2);border-radius:11px;font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:12px;">
-    ✅ Los materiales fueron verificados y el técnico comenzó el trabajo.<br><br>
+    <span class="mat-rev">✅ Los materiales fueron verificados y el técnico comenzó el trabajo.</span><span class="mat-obra">✅ El técnico comenzó el trabajo.</span><br><br>
     Cuando termine, recibirás una notificación para confirmar el trabajo o reportar un problema. Tienes 48 horas.
   </div>
   <button onclick="go('cli-home')" style="width:100%;padding:10px;background:rgba(255,255,255,.04);border:.5px solid var(--border);border-radius:10px;font-size:12px;color:var(--muted);cursor:pointer;">← Volver al inicio</button>
@@ -2237,7 +2241,7 @@ textarea.inp{resize:none;}
         <span class="faq-arrow" style="color:var(--muted);transition:transform .2s;">›</span>
       </div>
       <div class="faq-body" style="display:none;padding:0 15px 13px;font-size:12px;color:var(--muted);line-height:1.65;">
-        Los materiales están estimados e incluidos en el precio total que ves antes de confirmar. El técnico los compra y trae. Si los materiales no se usaron o sobraron, se hace el ajuste correspondiente.
+        El precio es por obra vendida: incluye la mano de obra y los materiales, y es el total que ves antes de confirmar. El técnico lleva lo necesario; si le falta algo, va a buscarlo y el precio no cambia por eso.
       </div>
     </div>
 
@@ -2734,6 +2738,14 @@ function toggleDisp() {
   document.getElementById('tog').className = 'toggle-track ' + (dispOn ? 'on' : 'off');
   document.getElementById('tog-lbl').textContent = dispOn ? '🟢 Disponible para trabajos' : '🔴 No disponible';
 }
+
+// ── REVISIÓN DE MATERIALES — módulo en reserva ───────────────────────────────
+// Obra vendida (decidido 2026-12-08): el precio incluye los materiales, nadie los
+// revisa, no hay "Falta algo" ni boleta; si algo falta, el técnico va a buscarlo.
+// En true vuelven las pantallas de revisión, faltantes y boleta.
+// (var y no const: se lee desde los otros <script>.)
+var REVISION_MATERIALES = false;
+document.body.classList.toggle('con-revision-mat', REVISION_MATERIALES);
 
 // ── MATERIALES TÉCNICO ────────────────────────────────────────────────────────
 const tmChk = new Set();
@@ -3748,7 +3760,7 @@ const INFO_DATA = {
   'Destape de WC': { ic:'🚽', desc:'Desobstrucción del WC con espiral profesional sin necesidad de desmontaje.', inc:['Desobstrucción con espiral','Prueba de descarga'], noinc:['Desmontaje del WC','Reparación o cambio de mecanismo de carga y descarga'], dur:'30–45 min', mat:'$3.000 estimado' },
   'Destape de ducha': { ic:'🚿', desc:'Limpieza de rejilla, sifón y cañería de la ducha.', inc:['Limpieza de rejilla','Desobstrucción de sifón','Prueba de desagüe'], noinc:['Destapes en piso sin rejilla accesible'], dur:'30–45 min', mat:'$2.000 estimado' },
   'Reparación de llave con goteras': { ic:'🔧', desc:'Cambio de empaque, cartucho o prensaestopas para eliminar goteras en griferías.', inc:['Diagnóstico de la fuga','Cambio de empaque o cartucho','Prueba de hermeticidad'], noinc:['Cambio de grifería completa','Fugas en cañerías'], dur:'45–60 min', mat:'$5.000 estimado' },
-  'Cambio de sifón': { ic:'🪠', desc:'Reemplazo del sifón de lavamanos, ducha o lavaplatos. Si no tienes el sifón, el técnico llevará uno de PVC estándar contra boleta.', inc:['Retiro del sifón antiguo','Instalación del nuevo sifón','Sellado con teflón y silicona','Prueba de estanqueidad'], noinc:['Sifones de diseño o medidas especiales (solo estándar PVC)'], dur:'30–45 min', mat:'$4.500 sin sifón · $10.000 con sifón PVC incluido' },
+  'Cambio de sifón': { ic:'🪠', desc:'Reemplazo del sifón de lavamanos, ducha o lavaplatos. Si no tienes el sifón, el técnico llevará uno de PVC estándar.', inc:['Retiro del sifón antiguo','Instalación del nuevo sifón','Sellado con teflón y silicona','Prueba de estanqueidad'], noinc:['Sifones de diseño o medidas especiales (solo estándar PVC)'], dur:'30–45 min', mat:'$4.500 sin sifón · $10.000 con sifón PVC incluido' },
   'Cambio de grifería existente': { ic:'🚰', desc:'Reemplazo de grifería existente dañada en lavamanos o cocina. El cliente debe tener la grifería nueva al momento de la visita. No incluye instalaciones nuevas desde cero.', inc:['Retiro de grifería antigua','Instalación de la grifería nueva','Sellado y prueba de hermeticidad'], noinc:['La grifería nueva (cliente la provee obligatoriamente)','Instalación en punto nuevo sin grifería previa','Adaptaciones de cañería si las medidas no coinciden'], dur:'45–60 min', mat:'$8.000 estimado (flexibles, teflón, sellador)' },
   'Fuga en flexibles o conexiones': { ic:'💦', desc:'Reparación de filtraciones en tubos flexibles o conexiones de artefactos sanitarios.', inc:['Diagnóstico','Cambio de flexible o sellado','Prueba de funcionamiento'], noinc:['Cambio de válvulas de paso','Fugas en cañerías empotradas'], dur:'30–45 min', mat:'$4.500 estimado' },
   'Problema con descarga de WC': { ic:'🚽', desc:'Revisión y reparación del mecanismo de descarga, flotador o válvula del WC.', inc:['Diagnóstico del mecanismo','Reparación o ajuste','Prueba de descarga'], noinc:['Cambio completo del mecanismo de carga y descarga','Reparación si requiere repuestos específicos'], dur:'1 hr', mat:'$6.000 estimado' },
@@ -3784,7 +3796,7 @@ function showInfo(nombre) {
   setV('modal-name', nombre);
   setV('modal-sub', d.desc);
   setV('modal-dur', d.dur);
-  setV('modal-mat', d.mat);
+  setV('modal-mat', (d.mat || '—').replace(' estimado', ''));   // obra vendida: precio fijo
   document.getElementById('modal-incluye').innerHTML = d.inc.map(i => `<div class="modal-item"><span class="modal-dot-g">✓</span> ${i}</div>`).join('');
   document.getElementById('modal-no-incluye').innerHTML = d.noinc.map(i => `<div class="modal-item"><span class="modal-dot-r">✕</span> ${i}</div>`).join('');
   document.getElementById('info-modal').classList.add('open');
@@ -4052,7 +4064,7 @@ window.addEventListener('DOMContentLoaded', () => {
               return;
             }
             // Si está en camino o en trabajo, ir a la pantalla correcta
-            // (EN_TRABAJO se fija al subir la foto de materiales → tec-en-trabajo)
+            // (EN_TRABAJO se fija con "Llegué" → tec-en-trabajo)
             if (data.estado === 'EN_CAMINO') { go('tec-en-camino'); return; }
             if (data.estado === 'EN_TRABAJO') { go('tec-en-trabajo'); return; }
             // Para el técnico fx_solicitud_activa es solo el trabajo que está
@@ -4894,7 +4906,7 @@ async function actualizarCardSolActiva() {
   container.style.display = '';
   const el = (id) => document.getElementById(id);
   if (el('cli-home-sol-trabajo')) el('cli-home-sol-trabajo').textContent = s.trabajo || '—';
-  if (s.fotoMateriales && !s.materialesConfirmados) {
+  if (REVISION_MATERIALES && s.fotoMateriales && !s.materialesConfirmados) {
     if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '📸 Verifica los materiales del técnico';
     if (el('cli-home-sol-estado')) { el('cli-home-sol-estado').textContent = '🔵 Verificando'; el('cli-home-sol-estado').className = 'tag tb'; }
   } else if ((s.tecnicoId || s.tecnicoNombre) && s.sinPagar && s.estado === 'CONFIRMADO') {
@@ -4926,7 +4938,7 @@ async function actualizarCardSolActiva() {
 // ── Pregunta de sí o no dentro de la app ──────────────────────
 // En vez del confirm() del navegador: algunas vistas web no lo muestran y
 // responden "Cancelar" solas, así que no se podía cancelar nada.
-function preguntar(titulo, mensaje, textoSi) {
+function preguntar(titulo, mensaje, textoSi, claseSi) {
   return new Promise(resolve => {
     if (document.getElementById('modal-preguntar')) return resolve(false);
     const overlay = document.createElement('div');
@@ -4937,7 +4949,7 @@ function preguntar(titulo, mensaje, textoSi) {
       '<div style="width:36px;height:4px;background:rgba(255,255,255,.15);border-radius:99px;margin:0 auto 18px;"></div>' +
       '<div data-titulo style="font-size:17px;font-weight:800;margin-bottom:8px;"></div>' +
       '<div data-mensaje style="font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:18px;"></div>' +
-      '<button data-si class="btn btn-r" style="margin-bottom:8px;"></button>' +
+      '<button data-si class="btn ' + (claseSi || 'btn-r') + '" style="margin-bottom:8px;"></button>' +
       '<button data-no style="width:100%;padding:12px;border-radius:12px;background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.13);color:rgba(240,244,255,.8);font-family:\'Syne\',sans-serif;font-size:14px;font-weight:700;cursor:pointer;">Volver</button>' +
       '</div>';
     overlay.querySelector('[data-titulo]').textContent = titulo;
@@ -4996,7 +5008,7 @@ async function cancelarSolicitudActiva() {
 function irASolicitudActiva() {
   const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
   if (!sol.id) return;
-  if (sol.fotoMateriales && !sol.materialesConfirmados) {
+  if (REVISION_MATERIALES && sol.fotoMateriales && !sol.materialesConfirmados) {
     go('cli-verificar-mat');
     setTimeout(() => startTimer('tmr-cli', 10 * 60), 300);
     return;
@@ -5756,7 +5768,7 @@ function verSolicitudHistorial(id, estado, materialesConfirmados) {
     go('cli-en-camino');
   } else if (estado === 'EN_TRABAJO') {
     // Si ya confirmó los materiales no se le vuelve a pedir
-    go(materialesConfirmados ? 'cli-en-ejecucion' : 'cli-verificar-mat');
+    go(!REVISION_MATERIALES || materialesConfirmados ? 'cli-en-ejecucion' : 'cli-verificar-mat');
   } else if (estado === 'ESPERANDO_CONF') {
     go('cli-rating');
   }
@@ -6088,8 +6100,14 @@ function conectarSocketCliente() {
       if (document.querySelector('#s-cli-historial.active')) cargarHistorial();
     }));
 
-    // Técnico llegó → cliente debe verificar materiales (10 min timer)
+    // Técnico llegó y comenzó. Con revisión de materiales: verificarlos (10 min)
     socket.on('notif:trabajo_iniciado', (data) => {
+      if (!REVISION_MATERIALES) {
+        showSuccess('📍 Tu técnico llegó y comenzó el trabajo.');
+        if (typeof actualizarCardSolActiva === 'function') actualizarCardSolActiva();
+        setTimeout(() => go('cli-en-ejecucion'), 800);
+        return;
+      }
       showSuccess('📍 Tu técnico llegó. Verifica los materiales que trajo.');
       // Mostrar foto si viene en el payload
       if (data && data.fotoMateriales) {
@@ -7152,7 +7170,7 @@ window.go = function(id) {
       if (el('cierre-total')) el('cierre-total').textContent = fmt(mo);
       // Actualizar timing text
       const timing = el('cierre-timing');
-      if (timing && mat > 0) timing.innerHTML = '💸 Materiales ' + fmt(mat) + ' → hoy al subir boleta<br>💰 M.O. ' + fmt(mo) + ' → 48 hrs después de terminar';
+      if (REVISION_MATERIALES && timing && mat > 0) timing.innerHTML ='💸 Materiales ' + fmt(mat) + ' → hoy al subir boleta<br>💰 M.O. ' + fmt(mo) + ' → 48 hrs después de terminar';
     }, 100);
   }
   // Técnico sale de "en camino" → detener GPS
@@ -7462,15 +7480,31 @@ async function tecAceptarYPartir() {
 // ════════════════════════════════════════════════════════════
 // TÉCNICO — Llegó al domicilio → inicio de trabajo
 // ════════════════════════════════════════════════════════════
+const textoBtnLlegue = () => REVISION_MATERIALES ? '📍 Llegué — verificar materiales →' : '📍 Llegué — comenzar trabajo →';
+
 async function tecLlego() {
+  // Sin revisión de materiales, este toque ya inicia el trabajo: confirmar antes
+  if (!REVISION_MATERIALES &&
+      !(await preguntar('¿Ya estás en el domicilio?', 'Al confirmar comienza el trabajo y le avisamos al cliente.', 'Sí, comenzar', 'btn-g'))) return;
+
   const btn = document.querySelector('#s-tec-en-camino .btn-g');
   if (btn) { btn.disabled = true; btn.textContent = 'Registrando...'; }
+  const restaurar = () => { if (btn) { btn.disabled = false; btn.textContent = textoBtnLlegue(); } };
 
-  detenerGPSTecnico(); // Detener watch GPS continuo
+  if (REVISION_MATERIALES) {
+    // Solo navegar a mat-verificar — el cliente se notifica cuando tecnico sube la foto
+    detenerGPSTecnico(); // Detener watch GPS continuo
+    restaurar();
+    go('tec-mat-verificar');
+    return;
+  }
 
-  // Solo navegar a mat-verificar — el cliente se notifica cuando tecnico sube la foto
-  if (btn) { btn.disabled = false; btn.textContent = '📍 Llegué — verificar materiales →'; }
-  go('tec-mat-verificar');
+  const r = await cambiarEstado('inicio-trabajo');
+  restaurar();
+  if (!r) return; // cambiarEstado ya mostró el error: sigue "en camino"
+  detenerGPSTecnico();
+  showSuccess('✅ Avisamos al cliente que comenzaste el trabajo.');
+  go('tec-en-trabajo');
 }
 
 // ════════════════════════════════════════════════════════════
@@ -7976,8 +8010,8 @@ function tecAbrirFotoTerminado() {
 function verificarFotosCierre() {
   const btn = document.getElementById('btn-cerrar-trabajo');
   if (!btn) return;
-  // Habilitar cuando ambas fotos estén listas
-  if (_fotoTerminadoFile && _fotoBoleta2File) {
+  // Habilitar con la foto del trabajo (y la boleta, si hay revisión de materiales)
+  if (_fotoTerminadoFile && (_fotoBoleta2File || !REVISION_MATERIALES)) {
     btn.disabled = false; btn.style.opacity = '1';
   }
 }
@@ -8240,7 +8274,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Técnico: Llegué al domicilio
   const btnLlego = document.querySelector('#s-tec-en-camino .btn-g');
-  if (btnLlego) btnLlego.onclick = tecLlego;
+  if (btnLlego) { btnLlego.onclick = tecLlego; btnLlego.textContent = textoBtnLlegue(); }
 
   // Técnico: Terminé el trabajo
   const btnTermino = document.querySelector('#s-tec-en-trabajo .btn-g:last-of-type');

@@ -441,6 +441,7 @@ async function cargarColaDashboard() {
       apiFetch('/soporte/tarifas?estado=pendiente_revision'),
       apiFetch('/soporte/disputas?estado=abierta'),
     ]);
+    _tarifasVistas = tarifas.map(s => s.id).join(',');
     if (!tarifas.length && !disputas.length) {
       el.innerHTML = '<div class="empty-msg">No hay casos pendientes asignados.</div>';
       return;
@@ -459,6 +460,21 @@ function actualizarBadgeTarifas(n) {
 
 // ── Tarifas ──────────────────────────────────────
 let tarifasSub = 'pendiente_revision';
+
+// El técnico espera en el domicilio: los ajustes nuevos aparecen sin recargar
+let _tarifasVistas = '';
+async function revisarTarifasNuevas() {
+  if (document.hidden || !Session.token()) return;
+  try {
+    const { solicitudes } = await apiFetch('/soporte/tarifas?estado=pendiente_revision');
+    actualizarBadgeTarifas(solicitudes.length);
+    if (solicitudes.map(s => s.id).join(',') === _tarifasVistas) return;
+    if (currentTab === 'dashboard') cargarDashboard();
+    if (currentTab === 'tarifas' && tarifasSub === 'pendiente_revision') cargarTarifas();
+  } catch {}
+}
+setInterval(revisarTarifasNuevas, 30000);
+document.addEventListener('visibilitychange', revisarTarifasNuevas);
 function switchTarifasSub(sub) {
   tarifasSub = sub;
   document.querySelectorAll('#tab-tarifas .subtab').forEach(el => el.classList.toggle('active', el.dataset.sub === sub));
@@ -470,6 +486,7 @@ async function cargarTarifas() {
   el.innerHTML = '<div class="loading-msg">Cargando…</div>';
   try {
     const { solicitudes } = await apiFetch('/soporte/tarifas?estado=' + tarifasSub);
+    if (tarifasSub === 'pendiente_revision') _tarifasVistas = solicitudes.map(s => s.id).join(',');
     if (!solicitudes.length) { el.innerHTML = '<div class="empty-msg">No hay casos en esta vista.</div>'; return; }
     el.innerHTML = solicitudes.map(s => renderTarifaCard(s)).join('');
     if (tarifasSub === 'pendiente_revision') actualizarBadgeTarifas(solicitudes.length);
@@ -480,8 +497,16 @@ async function cargarTarifas() {
 
 function renderTarifaCard(s) {
   const pendiente = s.modTarifaEstado === 'pendiente_revision';
-  const resultado = s.modTarifaEstado === 'pendiente' ? '<span class="pill pill-green">Aprobada</span>'
-    : s.modTarifaEstado === 'rechazada' ? '<span class="pill pill-red">Rechazada</span>' : '';
+  const resultado = {
+    pendiente: '<span class="pill pill-green">Aprobada · espera al cliente</span>',
+    aceptada: '<span class="pill pill-green">Aprobada · cliente aceptó</span>',
+    rechazada: '<span class="pill pill-red">Rechazada</span>',
+    anulada: '<span class="pill pill-muted">Sin efecto (trabajo terminado)</span>',
+  }[s.modTarifaEstado] || '';
+  // La foto de la complicación es la última que el técnico agregó al enviar el ajuste
+  const fotoAjuste = (s.fotosTrabajo || []).slice(-1);
+  const aumento = s.totalFinal != null && s.totalEstimado > 0
+    ? ` (+${Math.round((s.totalFinal / s.totalEstimado - 1) * 100)}%)` : '';
   return `
     <div class="card-item">
       <div class="top">
@@ -490,16 +515,21 @@ function renderTarifaCard(s) {
       </div>
       <div class="meta">
         Cliente: ${esc(s.usuario?.nombre || '—')} · Técnico: ${esc(s.tecnico?.nombre || '—')}<br>
-        Motivo: ${esc(s.motivoModTarifa || '—')}<br>
-        Total original: ${fmtMonto(s.totalEstimado)} → Nuevo total: ${s.totalFinal != null ? fmtMonto(s.totalFinal) : '—'}
+        Lo que pidió el cliente: ${esc(s.descripcion || '—')}<br>
+        Motivo del técnico: ${esc(s.motivoModTarifa || '—')}<br>
+        Total original: ${fmtMonto(s.totalEstimado)} → Nuevo total: ${s.totalFinal != null ? fmtMonto(s.totalFinal) : '—'}${aumento}
         ${pendiente ? `<br>Asignado a: ${esc(s.asignadoANombre || '—')}` : ''}
         ${!pendiente ? `<br>Decidido por: ${esc(s.tarifaDecididoPorNombre || '—')} el ${fmtFecha(s.tarifaDecididoAt)}` : ''}
       </div>
-      ${pendiente ? `
-        <div class="actions">
+      <div class="meta">Foto de la complicación (técnico):<br>${galeriaFotos(fotoAjuste)}</div>
+      <div class="meta">Fotos del problema (cliente):<br>${galeriaFotos(s.fotosProblema)}</div>
+      ${pendiente ? '<div class="meta"><strong>Aprueba solo si el trabajo se complicó respecto de lo que se pidió.</strong></div>' : ''}
+      <div class="actions">
+        ${pendiente ? `
           <button class="btn-accent-sm" onclick="decidirTarifa('${s.id}','aprobar')">Aprobar</button>
-          <button class="btn-danger" onclick="decidirTarifa('${s.id}','rechazar')">Rechazar</button>
-        </div>` : ''}
+          <button class="btn-danger" onclick="decidirTarifa('${s.id}','rechazar')">Rechazar</button>` : ''}
+        <button class="btn-ghost" onclick="verSolicitud('${s.id}')">Ver detalle y chat</button>
+      </div>
     </div>
   `;
 }

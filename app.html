@@ -4074,12 +4074,16 @@ window.addEventListener('DOMContentLoaded', () => {
           if (!data) { localStorage.removeItem('fx_solicitud_activa'); return; }
           const activos = ['PENDIENTE','CON_POSTULANTES','CONFIRMADO','EN_CAMINO','EN_TRABAJO','ESPERANDO_CONF'];
           if (!activos.includes(data.estado)) {
-            localStorage.removeItem('fx_solicitud_activa');
+            // Si el técnico canceló, la tarjeta del inicio sigue a la copia nueva: no borrarla
+            if (!data.reemplazadaPorId) localStorage.removeItem('fx_solicitud_activa');
             return;
           }
+          // Mientras se consultaba, la tarjeta del inicio pudo cambiar lo guardado
+          const actual = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+          if (actual.id !== sol.id) return;
           // Enriquecer con datos del backend
           localStorage.setItem('fx_solicitud_activa', JSON.stringify({
-            ...sol,
+            ...actual,
             tecnicoId: data.tecnicoId || sol.tecnicoId,
             tecnicoNombre: data.tecnico?.nombre || sol.tecnicoNombre,
             trabajo: data.trabajo || sol.trabajo,

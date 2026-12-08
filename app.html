@@ -1975,6 +1975,8 @@ textarea.inp{resize:none;}
     <div class="row"><span class="rl">Total del trabajo</span><span class="rv rg" id="cli-ec-mo">—</span></div>
     <div class="row"><span class="rl">Estado</span><span class="rv"><span class="tag tg" style="font-size:10px;" id="cli-ec-estado">✓ Confirmado</span></span></div>
   </div>
+  <!-- Solo con el técnico elegido y sin pago: reintentar el pago -->
+  <button class="btn btn-a" id="btn-pagar" onclick="iniciarPago()" style="display:none;margin-bottom:10px;">Pagar ahora</button>
   <div style="padding:10px 12px;background:rgba(77,158,255,.07);border:.5px solid rgba(77,158,255,.2);border-radius:10px;font-size:12px;color:var(--blue);line-height:1.5;margin-bottom:10px;">
     📸 El técnico subirá foto de los materiales al llegar. Tendrás <strong>10 min</strong> para verificar.
   </div>
@@ -4799,26 +4801,41 @@ function actualizarPantallaEnCamino() {
       agendado: !!data.agendado,
       fechaAgendada: actual.fechaAgendada || (data.fechaAgendada ? formatFechaCompleta(new Date(data.fechaAgendada)) : null),
       bloqueAgendado: actual.bloqueAgendado || data.bloqueHorario || null,
+      sinPagar: faltaPago(data),
     };
     localStorage.setItem('fx_solicitud_activa', JSON.stringify(nueva));
     pintarEnCamino(nueva);
   }).catch(() => {});
 }
 
+// Técnico elegido y todavía sin pago retenido (el pago falló o se abandonó)
+function faltaPago(solicitud) {
+  return solicitud.estado === 'CONFIRMADO' && !(solicitud.pagos || []).some(p => p.escrowAt);
+}
+
+// Llevar a la pantalla desde la que se puede reintentar el pago
+function verPagoPendiente() {
+  actualizarPantallaEnCamino();
+  if (!document.querySelector('#s-cli-en-camino.active')) go('cli-en-camino');
+}
+
 // Hasta que el técnico marca que salió, no se dice que "viene en camino"
 function pintarEnCamino(sol) {
   const salio = sol.estado === 'EN_CAMINO';
+  const sinPagar = !salio && !!sol.sinPagar;
   const nombre = sol.tecnicoNombre || 'Tu técnico';
   const el = (id) => document.getElementById(id);
   const poner = (id, texto) => { if (el(id)) el(id).textContent = texto; };
   poner('cli-ec-barra', salio ? '🚗 En camino' : '✓ Confirmado');
   poner('cli-ec-titulo', salio ? 'Tu técnico viene en camino' : 'Tu técnico está confirmado');
   poner('cli-ec-nombre', nombre + (salio ? ' viene en camino' : ' aún no ha salido'));
-  poner('cli-ec-estado', salio ? '🚗 En camino' : '✓ Confirmado');
+  poner('cli-ec-estado', salio ? '🚗 En camino' : sinPagar ? '⏳ Falta pagar' : '✓ Confirmado');
+  if (el('btn-pagar')) el('btn-pagar').style.display = sinPagar ? '' : 'none';
   const eta = el('cli-ec-eta');
   // La distancia en vivo del GPS ("~5 min") no se pisa
   if (eta && !(salio && eta.textContent.includes('~'))) {
     eta.textContent = salio ? 'Llegará en unos minutos'
+      : sinPagar ? 'Falta tu pago para que pueda salir'
       : sol.agendado && sol.fechaAgendada ? '📅 ' + sol.fechaAgendada + (sol.bloqueAgendado ? ' · ' + sol.bloqueAgendado : '')
       : 'Te avisaremos cuando salga hacia tu domicilio';
   }
@@ -4869,6 +4886,7 @@ async function actualizarCardSolActiva() {
       tecnicoId: data.tecnicoId || sol.tecnicoId,
       tecnicoNombre: data.tecnico?.nombre || sol.tecnicoNombre,
       materialesConfirmados: !!data.materialesConfirmados,
+      sinPagar: faltaPago(data),
     }));
   } catch {}
 
@@ -4879,6 +4897,9 @@ async function actualizarCardSolActiva() {
   if (s.fotoMateriales && !s.materialesConfirmados) {
     if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '📸 Verifica los materiales del técnico';
     if (el('cli-home-sol-estado')) { el('cli-home-sol-estado').textContent = '🔵 Verificando'; el('cli-home-sol-estado').className = 'tag tb'; }
+  } else if ((s.tecnicoId || s.tecnicoNombre) && s.sinPagar && s.estado === 'CONFIRMADO') {
+    if (el('cli-home-sol-tecnico')) el('cli-home-sol-tecnico').textContent = (s.tecnicoNombre || 'Técnico') + ' · Falta pagar';
+    if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '💳 Falta tu pago: toca para pagar';
   } else if ((s.tecnicoId || s.tecnicoNombre) && s.agendado && s.estado === 'CONFIRMADO') {
     // Agendado y aún no sale: mostrar la fecha en vez de "en camino"
     if (el('cli-home-sol-tecnico')) el('cli-home-sol-tecnico').textContent = (s.tecnicoNombre || 'Técnico') + ' · Agendado';
@@ -8257,6 +8278,9 @@ document.addEventListener('DOMContentLoaded', () => {
       showSuccess('✅ Pago recibido. El dinero está en escrow hasta confirmar el trabajo.');
       const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
       if (!sol.id) { go('cli-home'); return; }
+      // Ya pagó: que no alcance a verse "Pagar ahora" con el dato anterior
+      delete sol.sinPagar;
+      localStorage.setItem('fx_solicitud_activa', JSON.stringify(sol));
 
       if (sol.agendado) {
         // Agendado → volver al inicio, mostrar card con fecha
@@ -8267,10 +8291,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof actualizarPantallaEnCamino === 'function') actualizarPantallaEnCamino();
         go('cli-en-camino');
       }
-    } else if (pago === 'fallido') {
-      showError('El pago fue rechazado. Intenta de nuevo.');
     } else {
-      showError('Hubo un error con el pago. Intenta de nuevo.');
+      showError(pago === 'fallido' ? 'El pago fue rechazado. Intenta de nuevo.' : 'Hubo un error con el pago. Intenta de nuevo.');
+      // Dejarlo donde puede reintentar (el adicional se paga desde el perfil)
+      const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+      if (sol.id) {
+        apiFetch('/solicitudes/' + sol.id)
+          .then(r => { if (r?.solicitud && faltaPago(r.solicitud)) verPagoPendiente(); })
+          .catch(() => {});
+      }
     }
   }, 1200);
 })();
@@ -8297,8 +8326,8 @@ async function iniciarPago(solicitudId) {
     sol.pagoId = data.pagoId;
     localStorage.setItem('fx_solicitud_activa', JSON.stringify(sol));
 
-    // Mostrar modal de pago antes de redirigir
-    mostrarModalPago(data);
+    // Mostrar modal de pago antes de redirigir. Si lo cierra, queda donde puede reintentar
+    mostrarModalPago(data, verPagoPendiente);
 
   } catch (err) {
     console.error('[FixYa] Error pagos/iniciar:', err.message);
@@ -8310,15 +8339,19 @@ async function iniciarPago(solicitudId) {
     // 500 = error del servidor (posiblemente estado incorrecto de la solicitud)
     if (err.message && err.message.includes('500')) {
       showError('Error del servidor al iniciar el pago. Intenta de nuevo en unos segundos.');
-      return;
+    } else {
+      showError(err.message || 'Error al iniciar el pago');
     }
-    showError(err.message || 'Error al iniciar el pago');
+    // El técnico ya quedó elegido: se reintenta desde su pantalla (si resultó que
+    // ya estaba pagado, ahí se ve)
+    verPagoPendiente();
+  } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Pagar ahora'; }
   }
 }
 
 // ── Modal de resumen antes de ir a Flow ───────────────────────
-function mostrarModalPago(data) {
+function mostrarModalPago(data, alCancelar) {
   const overlay = document.createElement('div');
   overlay.id = 'pago-modal';
   overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:2000;display:flex;align-items:flex-end;justify-content:center;';
@@ -8357,12 +8390,13 @@ function mostrarModalPago(data) {
       <button onclick="window.location.href='${urlPago}'" style="width:100%;padding:14px;border-radius:12px;background:var(--accent2);color:#1A0F00;font-family:'Syne',sans-serif;font-size:15px;font-weight:700;border:none;cursor:pointer;margin-bottom:8px;">
         Pagar $${Math.round(monto).toLocaleString('es-CL')} →
       </button>
-      <button onclick="document.getElementById('pago-modal').remove()" style="width:100%;padding:12px;border-radius:12px;background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.13);color:rgba(240,244,255,.8);font-family:'Syne',sans-serif;font-size:14px;font-weight:700;cursor:pointer;">
+      <button data-cancelar style="width:100%;padding:12px;border-radius:12px;background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.13);color:rgba(240,244,255,.8);font-family:'Syne',sans-serif;font-size:14px;font-weight:700;cursor:pointer;">
         Cancelar
       </button>
     </div>
   `;
 
+  overlay.querySelector('[data-cancelar]').onclick = () => { overlay.remove(); if (alCancelar) alCancelar(); };
   document.body.appendChild(overlay);
 }
 

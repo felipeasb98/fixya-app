@@ -125,6 +125,7 @@
     <div class="nav-item" data-tab="sec" onclick="switchTab('sec')">Certificaciones SEC <span class="nav-badge hidden" id="badge-sec"></span></div>
     <div class="nav-item" data-tab="tecnicos" onclick="switchTab('tecnicos')">Técnicos</div>
     <div class="nav-item" data-tab="usuarios" onclick="switchTab('usuarios')">Usuarios</div>
+    <div class="nav-item hidden" data-tab="transferencias" id="nav-transferencias" onclick="switchTab('transferencias')">Por transferir</div>
     <div class="nav-item hidden" data-tab="cuentas" id="nav-cuentas" onclick="switchTab('cuentas')">Cuentas de soporte</div>
     <button id="logout-btn" class="btn-ghost" onclick="doLogout()">Cerrar sesión</button>
   </div>
@@ -148,6 +149,16 @@
         <div class="subtab" data-sub="resueltos" onclick="switchTarifasSub('resueltos')">Resueltas</div>
       </div>
       <div id="tarifas-list"><div class="loading-msg">Cargando…</div></div>
+    </div>
+
+    <!-- Pagos liberados por transferir a técnicos (solo administradores) -->
+    <div id="tab-transferencias" class="tab-panel hidden">
+      <h1>Por transferir</h1>
+      <div class="subtabs">
+        <div class="subtab active" data-sub="pendientes" onclick="switchTransfSub('pendientes')">Pendientes</div>
+        <div class="subtab" data-sub="hechas" onclick="switchTransfSub('hechas')">Transferidas</div>
+      </div>
+      <div id="transferencias-list"><div class="loading-msg">Cargando…</div></div>
     </div>
 
     <!-- Disputas -->
@@ -356,6 +367,7 @@ function mostrarApp() {
   document.getElementById('app-shell').classList.remove('hidden');
   document.getElementById('who-label').textContent = perfil.nombre + (perfil.esAdmin ? ' · Admin' : ' · Agente');
   document.getElementById('nav-cuentas').classList.toggle('hidden', !perfil.esAdmin);
+  document.getElementById('nav-transferencias').classList.toggle('hidden', !perfil.esAdmin);
   switchTab('dashboard');
 }
 
@@ -376,6 +388,7 @@ function switchTab(tab) {
   if (tab === 'tecnicos') cargarTecnicos();
   if (tab === 'usuarios') cargarUsuarios();
   if (tab === 'cuentas') cargarCuentas();
+  if (tab === 'transferencias') cargarTransferencias();
 }
 
 // Todo texto que escribe un cliente, técnico u otra cuenta (nombres, motivos,
@@ -495,14 +508,23 @@ async function cargarTarifas() {
   }
 }
 
+// Plazo de soporte: después el servidor le pregunta directo al cliente (ajustesService.js)
+const PLAZO_REVISION_MIN = 15;
 function renderTarifaCard(s) {
   const pendiente = s.modTarifaEstado === 'pendiente_revision';
-  const resultado = {
+  const sinRevision = s.tarifaDecididoPorNombre === 'Sin respuesta de soporte';
+  const resultado = (sinRevision ? {
+    pendiente: '<span class="pill pill-red">Sin revisión · espera al cliente</span>',
+    aceptada: '<span class="pill pill-red">Sin revisión · cliente aceptó</span>',
+    rechazada: '<span class="pill pill-red">Sin revisión · cliente rechazó</span>',
+    anulada: '<span class="pill pill-muted">Sin efecto (trabajo terminado)</span>',
+  } : {
     pendiente: '<span class="pill pill-green">Aprobada · espera al cliente</span>',
     aceptada: '<span class="pill pill-green">Aprobada · cliente aceptó</span>',
     rechazada: '<span class="pill pill-red">Rechazada</span>',
     anulada: '<span class="pill pill-muted">Sin efecto (trabajo terminado)</span>',
-  }[s.modTarifaEstado] || '';
+  })[s.modTarifaEstado] || '';
+  const responderAntes = s.modTarifaAt ? new Date(new Date(s.modTarifaAt).getTime() + PLAZO_REVISION_MIN * 60000) : null;
   // La foto de la complicación es la última que el técnico agregó al enviar el ajuste
   const fotoAjuste = (s.fotosTrabajo || []).slice(-1);
   const aumento = s.totalFinal != null && s.totalEstimado > 0
@@ -519,7 +541,9 @@ function renderTarifaCard(s) {
         Motivo del técnico: ${esc(s.motivoModTarifa || '—')}<br>
         Total original: ${fmtMonto(s.totalEstimado)} → Nuevo total: ${s.totalFinal != null ? fmtMonto(s.totalFinal) : '—'}${aumento}
         ${pendiente ? `<br>Asignado a: ${esc(s.asignadoANombre || '—')}` : ''}
-        ${!pendiente ? `<br>Decidido por: ${esc(s.tarifaDecididoPorNombre || '—')} el ${fmtFecha(s.tarifaDecididoAt)}` : ''}
+        ${pendiente && responderAntes ? `<br><strong>Responde antes del ${fmtFecha(responderAntes.toISOString())}</strong>: después se le pregunta directo al cliente.` : ''}
+        ${!pendiente && sinRevision ? `<br>Soporte no respondió en ${PLAZO_REVISION_MIN} min: pasó al cliente el ${fmtFecha(s.tarifaDecididoAt)}` : ''}
+        ${!pendiente && !sinRevision ? `<br>Decidido por: ${esc(s.tarifaDecididoPorNombre || '—')} el ${fmtFecha(s.tarifaDecididoAt)}` : ''}
       </div>
       <div class="meta">Foto de la complicación (técnico):<br>${galeriaFotos(fotoAjuste)}</div>
       <div class="meta">Fotos del problema (cliente):<br>${galeriaFotos(s.fotosProblema)}</div>
@@ -913,6 +937,92 @@ async function verCuentaTecnico(id) {
     `);
   } catch (e) {
     alert('Error: ' + e.message);
+  }
+}
+
+// ── Por transferir ───────────────────────────────
+// "Liberado" no mueve plata: aquí se ve a quién hay que transferirle y se deja
+// registrado lo ya transferido (solo administradores).
+const TIPO_PAGO = { inicial: 'Trabajo', adicional: 'Adicional', cargo_visita: 'Cargo de visita' };
+let transfSub = 'pendientes';
+let _porTransferir = {}; // tecnicoId → pagos pendientes que están en pantalla
+function switchTransfSub(sub) {
+  transfSub = sub;
+  document.querySelectorAll('#tab-transferencias .subtab').forEach(el => el.classList.toggle('active', el.dataset.sub === sub));
+  cargarTransferencias();
+}
+function lineaPago(p) {
+  return `${esc(p.solicitud?.codigo || '—')} · ${esc(p.solicitud?.trabajo || '—')} · ${esc(TIPO_PAGO[p.tipo] || p.tipo)} · <strong>${fmtMonto(p.montoTecnico)}</strong> · liberado ${fmtFecha(p.liberadoAt)}`;
+}
+async function cargarTransferencias() {
+  const el = document.getElementById('transferencias-list');
+  const sub = transfSub;
+  el.innerHTML = '<div class="loading-msg">Cargando…</div>';
+  try {
+    const { pagos } = await apiFetch('/soporte/transferencias?estado=' + sub);
+    if (sub !== transfSub) return; // cambió de subpestaña mientras cargaba
+    if (!pagos.length) {
+      el.innerHTML = `<div class="empty-msg">${sub === 'hechas' ? 'Aún no hay transferencias registradas.' : 'No hay pagos por transferir.'}</div>`;
+      return;
+    }
+    if (sub === 'hechas') {
+      el.innerHTML = pagos.map(p => `
+        <div class="card-item">
+          <div class="top"><div class="title">${esc(p.tecnico?.nombre || '—')}</div><span class="pill pill-green">Transferido</span></div>
+          <div class="meta">${lineaPago(p)}<br>Registrado por ${esc(p.transferidoPorNombre || '—')} el ${fmtFecha(p.transferidoAt)}${p.transferenciaRef ? ' · Ref: ' + esc(p.transferenciaRef) : ''}</div>
+        </div>`).join('');
+      return;
+    }
+    _porTransferir = {};
+    pagos.forEach(p => (_porTransferir[p.tecnicoId] = _porTransferir[p.tecnicoId] || []).push(p));
+    el.innerHTML = Object.entries(_porTransferir).map(([tecnicoId, lista]) => {
+      const t = lista[0].tecnico || {};
+      const total = lista.reduce((suma, p) => suma + p.montoTecnico, 0);
+      return `
+        <div class="card-item">
+          <div class="top"><div class="title">${esc(t.nombre || '—')} — ${fmtMonto(total)}</div><span class="pill pill-yellow">Pendiente</span></div>
+          <div class="meta">
+            RUT: ${esc(t.rut || '—')} · ${t.cuentaRegistrada ? esc(t.banco || '—') + ' · ' + esc(t.tipoCuenta || '—') : '<strong>Sin cuenta bancaria registrada</strong>'}<br>
+            ${lista.map(lineaPago).join('<br>')}
+          </div>
+          <div class="actions">
+            ${t.cuentaRegistrada ? `<button class="btn-ghost" onclick="verCuentaTecnico('${esc(tecnicoId)}')">Ver cuenta</button>` : ''}
+            <button class="btn-accent-sm" onclick="pedirTransferido('${esc(tecnicoId)}')">Marcar como transferido</button>
+          </div>
+        </div>`;
+    }).join('');
+  } catch (e) {
+    el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
+  }
+}
+// Confirmación dentro del panel (no confirm(): algunas vistas web lo cancelan solas)
+function pedirTransferido(tecnicoId) {
+  const lista = _porTransferir[tecnicoId];
+  if (!lista) return;
+  const total = lista.reduce((suma, p) => suma + p.montoTecnico, 0);
+  abrirModal(`
+    <h3>Marcar como transferido <button class="modal-close" onclick="cerrarModal()">✕</button></h3>
+    <div class="meta" style="margin-bottom:12px;">Confirma que ya transferiste <strong>${fmtMonto(total)}</strong> a ${esc(lista[0].tecnico?.nombre || '—')} (${lista.length} pago${lista.length > 1 ? 's' : ''}). Esto solo deja el registro: no mueve dinero y avisa al técnico.</div>
+    <input id="tr-ref" class="field-input" maxlength="100" placeholder="N° de operación (opcional)">
+    <button class="btn-accent-sm" id="tr-btn" onclick="confirmarTransferido('${esc(tecnicoId)}')">Sí, ya transferí</button>
+    <div id="tr-err" class="err-box"></div>
+  `);
+}
+async function confirmarTransferido(tecnicoId) {
+  const lista = _porTransferir[tecnicoId];
+  if (!lista) return;
+  const btn = document.getElementById('tr-btn');
+  btn.disabled = true;
+  try {
+    await apiFetch('/soporte/transferencias', {
+      method: 'PATCH',
+      body: JSON.stringify({ pagoIds: lista.map(p => p.id), referencia: document.getElementById('tr-ref').value }),
+    });
+    cerrarModal();
+    cargarTransferencias();
+  } catch (e) {
+    btn.disabled = false;
+    document.getElementById('tr-err').textContent = e.message || 'No se pudo registrar';
   }
 }
 

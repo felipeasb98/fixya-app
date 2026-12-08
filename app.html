@@ -1818,7 +1818,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
 <div class="status"><span>10:06</span><span>⚠️ Modificar tarifa</span><span>📶</span></div>
 <div class="topbar"><div class="back-btn" onclick="back()">←</div><div class="topbar-title" style="color:var(--accent2);">El trabajo no se ajusta</div></div>
 <div class="wrap">
-  <p class="sub">Solo si el trabajo <strong>se complica</strong>. FixYa revisa tu <strong>foto y explicación</strong>; si lo aprueba, el cliente decide si acepta el nuevo valor.</p>
+  <p class="sub">Solo si el trabajo <strong>se complica</strong>. FixYa revisa tu <strong>foto y explicación</strong>; si lo aprueba, el cliente decide si acepta el nuevo valor. Si FixYa no responde en 15 minutos, le preguntamos directo al cliente.</p>
 
   <!-- FOTO DIFICULTADES OBLIGATORIA -->
   <div class="lbl">Foto de las dificultades <span style="color:var(--red);">*</span></div>
@@ -1828,7 +1828,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     <div style="font-size:11px;color:var(--muted);">Foto obligatoria antes de solicitar ajuste</div>
   </div>
   <div id="mod-foto-ok" style="display:none;padding:8px 11px;background:rgba(244,164,41,.06);border:.5px solid rgba(244,164,41,.25);border-radius:9px;font-size:11px;color:var(--accent2);margin-bottom:12px;">
-    ✓ Foto subida · GPS verificado · 10:06 hrs
+    ✓ Foto subida
   </div>
 
   <!-- MOTIVO -->
@@ -1854,7 +1854,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
   </div>
 
   <div style="padding:9px 12px;background:rgba(255,77,109,.05);border:.5px solid rgba(255,77,109,.18);border-radius:10px;font-size:11px;color:var(--muted);line-height:1.6;margin-bottom:14px;">
-    ⏱️ Cuando FixYa lo apruebe, el cliente tiene <strong style="color:var(--white);">10 minutos</strong> para responder. Si rechaza o no responde, puedes retirarte sin penalización.
+    ⏱️ Cuando le llegue al cliente, tiene <strong style="color:var(--white);">10 minutos</strong> para responder. Si rechaza o no responde, puedes retirarte sin penalización.
   </div>
 
   <button class="btn btn-a" id="btn-enviar-mod" onclick="enviarModTarifa()" style="margin-bottom:8px;opacity:.4;" disabled>Enviar a revisión de FixYa →</button>
@@ -2261,7 +2261,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
         <span class="faq-arrow" style="color:var(--muted);transition:transform .2s;">›</span>
       </div>
       <div class="faq-body" style="display:none;padding:0 15px 13px;font-size:12px;color:var(--muted);line-height:1.65;">
-        Solo si el trabajo se complica por dificultades no descritas. En ese caso el técnico envía foto y explicación, FixYa lo revisa y, si lo aprueba, te llega a ti antes de continuar. Tú decides si aceptas o rechazas. Si rechazas, el técnico puede seguir con el precio original o retirarse. Si se retira, se cobra un cargo de visita de $5.000 y se te devuelve el resto.
+        Solo si el trabajo se complica por dificultades no descritas. En ese caso el técnico envía foto y explicación, FixYa lo revisa y, si lo aprueba, te llega a ti antes de continuar (si FixYa no alcanza a revisarlo en 15 minutos, te preguntamos directamente). Tú decides si aceptas o rechazas. Si rechazas, el técnico puede seguir con el precio original o retirarse. Si se retira, se cobra un cargo de visita de $5.000 y se te devuelve el resto.
       </div>
     </div>
 
@@ -2719,7 +2719,8 @@ function startTimer(id, secs) {
     const m = Math.floor(s / 60), sec = s % 60;
     const el = document.getElementById(id);
     if (el) el.textContent = m + ':' + (sec < 10 ? '0' : '') + sec;
-    if (s <= 0) { clearInterval(timerI); if (el) el.textContent = 'Auto-aprobado ✓'; }
+    // Un cambio de tarifa sin respuesta nunca queda aprobado
+    if (s <= 0) { clearInterval(timerI); if (el) el.textContent = id === 'tmr-resp' ? 'Tiempo agotado' : 'Auto-aprobado ✓'; }
     s--;
   }
   tick(); timerI = setInterval(tick, 1000);
@@ -3312,6 +3313,7 @@ let fotoSolSubida = false;
 
 // ── MODIFICACIÓN DE TARIFA TÉCNICO ────────────────────────────────────────────
 let modFotoSubida = false;
+let modFotoDe = null; // trabajo al que pertenece la foto tomada
 // simModFoto definido en módulo de cámara real (al final del archivo)
 function selMotivo(el) {
   document.querySelectorAll('.chip-motivo').forEach(c => c.classList.remove('on'));
@@ -3339,6 +3341,8 @@ function updNuevaTarifa() {
 
 function poblarTecModTarifa() {
   const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+  // La foto y el detalle de otro trabajo no sirven para este
+  if (modFotoDe && modFotoDe !== sol.id && typeof limpiarFotoMod === 'function') limpiarFotoMod();
   const original = valorOriginalAjuste(sol);
   const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CL');
   const elOriginal = document.getElementById('mod-tarifa-original');
@@ -4831,6 +4835,11 @@ function faltaPago(solicitud) {
   return solicitud.estado === 'CONFIRMADO' && !(solicitud.pagos || []).some(p => p.escrowAt);
 }
 
+// Cambio de tarifa aceptado y sin la plata del adicional retenida todavía
+function adicionalSinPagar(solicitud) {
+  return solicitud?.modTarifaEstado === 'aceptada' && !(solicitud.pagos || []).some(p => p.tipo === 'adicional' && p.escrowAt);
+}
+
 // Llevar a la pantalla desde la que se puede reintentar el pago
 function verPagoPendiente() {
   actualizarPantallaEnCamino();
@@ -4905,6 +4914,9 @@ async function actualizarCardSolActiva() {
       tecnicoNombre: data.tecnico?.nombre || sol.tecnicoNombre,
       materialesConfirmados: !!data.materialesConfirmados,
       sinPagar: faltaPago(data),
+      // Con la app cerrada no llega el aviso: se recupera aquí
+      tarifaPorResponder: data.estado === 'EN_TRABAJO' && data.modTarifaEstado === 'pendiente',
+      adicionalPorPagar: adicionalSinPagar(data),
     }));
   } catch {}
 
@@ -4938,6 +4950,11 @@ async function actualizarCardSolActiva() {
   } else {
     if (el('cli-home-sol-tecnico')) el('cli-home-sol-tecnico').textContent = 'Buscando técnico...';
     if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '⏳ Esperando que un técnico acepte';
+  }
+  // Lo que el cliente tiene pendiente por el cambio de tarifa va por encima del estado
+  if (el('cli-home-sol-status')) {
+    if (s.tarifaPorResponder) el('cli-home-sol-status').textContent = '⚠️ Cambio de tarifa: toca para responder';
+    else if (s.adicionalPorPagar) el('cli-home-sol-status').textContent = '💳 Falta pagar el adicional: toca para pagar';
   }
 }
 
@@ -5019,8 +5036,11 @@ function irASolicitudActiva() {
     setTimeout(() => startTimer('tmr-cli', 10 * 60), 300);
     return;
   }
-  if (sol.estado === 'ESPERANDO_CONF') { go('cli-rating'); return; }
-  if (sol.estado === 'EN_TRABAJO') { go('cli-en-ejecucion'); return; }
+  if (sol.tarifaPorResponder) { verCambioTarifa(sol.id); return; }
+  // El resumen de pago se abre sobre la pantalla del trabajo
+  const pagarAdicional = () => { if (sol.adicionalPorPagar && !document.getElementById('pago-modal')) iniciarPagoAdicional(sol.id); };
+  if (sol.estado === 'ESPERANDO_CONF') { go('cli-rating'); pagarAdicional(); return; }
+  if (sol.estado === 'EN_TRABAJO') { go('cli-en-ejecucion'); pagarAdicional(); return; }
   if (sol.tecnicoId || sol.tecnicoNombre) {
     actualizarPantallaEnCamino();
     go('cli-en-camino');
@@ -6314,8 +6334,19 @@ function conectarSocket() {
 
     socket.on('notif:tarifa_aceptada', (data) => {
       console.log('[FixYa] tarifa_aceptada', data);
-      agregarNotif('tec', { icono: '✅', color: 'var(--accent)', titulo: 'Tarifa aceptada', desc: 'El cliente aceptó el nuevo precio' });
-      showSuccess('✅ El cliente aceptó la nueva tarifa. Puedes continuar.');
+      agregarNotif('tec', { icono: '✅', color: 'var(--accent)', titulo: 'Tarifa aceptada', desc: 'Espera el aviso de pago del adicional' });
+      showSuccess('✅ El cliente aceptó. Espera el aviso de pago antes de hacer lo adicional.');
+    });
+
+    socket.on('notif:tarifa_sin_revision', (data) => {
+      console.log('[FixYa] tarifa_sin_revision', data);
+      agregarNotif('tec', { icono: '⏱️', color: 'var(--accent2)', titulo: 'Tu ajuste pasó al cliente', desc: 'FixYa no alcanzó a revisarlo. El cliente tiene 10 minutos' });
+      showSuccess('⏱️ Le preguntamos directo al cliente. Tiene 10 minutos para responder.');
+    });
+
+    socket.on('notif:pago_transferido', (data) => {
+      agregarNotif('tec', { icono: '💸', color: 'var(--accent)', titulo: 'Transferencia enviada', desc: data?.cuerpo || '' });
+      showSuccess('💸 ' + (data?.cuerpo || 'Te transferimos tu pago.'));
     });
 
     socket.on('notif:tarifa_aprobada', (data) => {
@@ -6600,24 +6631,40 @@ async function _handleFotoSol2Real(input) {
   _procesarFoto2ConDataUrl(dataUrl);
 }
 
+// Recuadro de la foto del ajuste: con url muestra la foto tomada; sin url, la invitación
+function pintarFotoMod(url) {
+  const caja = document.getElementById('mod-foto-preview');
+  if (!caja) return;
+  let img = caja.querySelector('img');
+  [...caja.children].forEach(c => { if (c !== img) c.style.display = url ? 'none' : ''; });
+  if (!url) { if (img) img.remove(); return; }
+  if (!img) {
+    img = document.createElement('img');
+    img.alt = 'Foto de las dificultades';
+    img.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:12px;pointer-events:none;';
+    caja.appendChild(img);
+  }
+  img.src = url;
+}
+function limpiarFotoMod() {
+  modFotoSubida = false;
+  modFotoDe = null;
+  FotosCapturadas.modTarifa = null;
+  pintarFotoMod(null);
+  const ok = document.getElementById('mod-foto-ok');
+  if (ok) ok.style.display = 'none';
+  const detalle = document.getElementById('mod-detalle-texto');
+  if (detalle) detalle.value = '';
+  updBtnMod();
+}
+
 async function _handleFotoModReal(input) {
   const file = input.files && input.files[0];
   if (!file) return;
-  const localUrl = URL.createObjectURL(file);
-  const preview = document.getElementById('mod-foto-preview');
   const fotoOk  = document.getElementById('mod-foto-ok');
+  modFotoDe = getSolicitudActiva().id || null;
+  pintarFotoMod(URL.createObjectURL(file));
 
-  // Mostrar preview SIN destruir el input (solo ocultar placeholder)
-  if (preview) {
-    const placeholder = preview.querySelector('.mod-foto-placeholder');
-    if (placeholder) {
-      const img = document.createElement('img');
-      img.src = localUrl;
-      img.style.cssText = 'width:100%;height:140px;object-fit:cover;border-radius:13px;pointer-events:none;';
-      placeholder.style.display = 'none';
-      preview.insertBefore(img, placeholder);
-    }
-  }
   // Sin la foto subida no se envía: soporte y el cliente tienen que poder verla
   FotosCapturadas.modTarifa = null;
   modFotoSubida = false;
@@ -6627,6 +6674,7 @@ async function _handleFotoModReal(input) {
   try {
     FotosCapturadas.modTarifa = await subirFoto(file, 'trabajo');
   } catch {
+    pintarFotoMod(null);
     if (fotoOk) fotoOk.style.display = 'none';
     showError('No se pudo subir la foto. Revisa tu conexión e inténtalo de nuevo.');
     return;
@@ -6634,7 +6682,7 @@ async function _handleFotoModReal(input) {
 
   if (fotoOk) {
     const ts = new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
-    fotoOk.textContent = '✓ Foto subida · GPS verificado · ' + ts + ' hrs';
+    fotoOk.textContent = '✓ Foto subida · ' + ts + ' hrs';
   }
   modFotoSubida = true;
   if (typeof updBtnMod === 'function') updBtnMod();
@@ -7609,15 +7657,20 @@ async function tecTermino() {
   const btn = document.querySelector('#s-tec-en-trabajo .btn-g:last-of-type, #s-tec-en-trabajo .btn-g');
   if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
 
-  // Con un ajuste sin resolver, avisar antes: al terminar queda sin efecto
-  let ajuste = null;
-  try { ajuste = (await apiFetch('/solicitudes/' + getSolicitudActiva().id))?.solicitud?.modTarifaEstado; } catch {}
+  // Con un ajuste sin resolver, o aceptado y sin pagar, avisar antes de terminar
+  let actual = null;
+  try { actual = (await apiFetch('/solicitudes/' + getSolicitudActiva().id))?.solicitud; } catch {}
+  const ajuste = actual?.modTarifaEstado;
+  let aviso = null;
   if (ajuste === 'pendiente_revision' || ajuste === 'pendiente') {
     const quien = ajuste === 'pendiente_revision' ? 'FixYa todavía lo está revisando.' : 'El cliente todavía no responde.';
-    if (!(await preguntar('Tienes un ajuste sin resolver', quien + ' Si terminas ahora queda sin efecto y se paga el valor acordado.', 'Terminar igual'))) {
-      if (btn) { btn.disabled = false; btn.textContent = 'Terminé el trabajo →'; }
-      return;
-    }
+    aviso = ['Tienes un ajuste sin resolver', quien + ' Si terminas ahora queda sin efecto y se paga el valor acordado.'];
+  } else if (ajuste === 'aceptada' && adicionalSinPagar(actual)) {
+    aviso = ['El adicional aún no está pagado', 'El cliente aceptó el nuevo valor pero todavía no lo paga. Si terminas ahora, solo está asegurado el valor que ya pagó.'];
+  }
+  if (aviso && !(await preguntar(aviso[0], aviso[1], 'Terminar igual'))) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Terminé el trabajo →'; }
+    return;
   }
 
   // Las fotos de cierre reales se suben después, en tec-cierre (cerrarTrabajo).
@@ -7684,15 +7737,8 @@ async function enviarModTarifa() {
   // Si falla, se queda en la pantalla con la foto y los datos para reintentar
   if (!res) { updBtnMod(); return; }
 
-  modFotoSubida = false;
-  FotosCapturadas.modTarifa = null;
-  const p = document.getElementById('mod-foto-preview');
-  const o = document.getElementById('mod-foto-ok');
-  if (p) { p.style.display = 'flex'; p.onclick = simModFoto; }
-  if (o) o.style.display = 'none';
-  updBtnMod();
-
-  showSuccess('⏳ FixYa está revisando tu ajuste. Te avisamos cuando lo vea.');
+  limpiarFotoMod();
+  showSuccess('⏳ FixYa está revisando tu ajuste (máximo 15 minutos).');
   go('tec-en-trabajo');
 }
 
@@ -7855,8 +7901,12 @@ async function respTarifa(decision) {
   if (!res) return; // cambiarEstado ya mostró el error
 
   if (aceptar) {
-    showSuccess('✅ Tarifa aceptada. El técnico fue notificado y puede continuar.');
+    // El pago se abre de inmediato: el técnico espera ese pago para hacer lo adicional.
+    // (Cuando haya tarjeta guardada, aquí se cobrará solo.)
+    showSuccess('✅ Tarifa aceptada. Paga el adicional para que el técnico continúe.');
+    const id = getSolicitudActiva().id;
     go('cli-home');
+    await iniciarPagoAdicional(id);
   } else {
     showSuccess('Tarifa rechazada. El técnico fue notificado.');
     go('cli-home');
@@ -7889,9 +7939,25 @@ async function poblarRespTarifa(solicitudId) {
       fotoWrap.innerHTML = '<img src="' + _urlSegura(foto) + '" style="width:100%;height:100%;object-fit:cover;" alt="Foto dificultades">';
     }
 
+    // No decir que FixYa lo revisó si soporte no alcanzó a responder
+    if (el('resp-tarifa-intro')) {
+      el('resp-tarifa-intro').textContent = sol.tarifaDecididoPorNombre === 'Sin respuesta de soporte'
+        ? 'Tu técnico encontró una complicación y FixYa no alcanzó a revisarla. ¿Deseas pagar el cambio de tarifa? Mira la foto y decide.'
+        : 'Tu técnico encontró dificultades y FixYa ya revisó el caso. Mira la foto y decide si aceptas la nueva tarifa.';
+    }
+
     const solActual = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
     localStorage.setItem('fx_solicitud_activa', JSON.stringify({ ...solActual, id: solicitudId }));
+    return sol;
   } catch {}
+}
+
+// Abrir la pregunta del cambio de tarifa con el tiempo que realmente queda
+async function verCambioTarifa(solicitudId) {
+  const s = await poblarRespTarifa(solicitudId);
+  go('cli-resp-tarifa');
+  const pasados = s?.modTarifaAt ? Math.floor((Date.now() - new Date(s.modTarifaAt)) / 1000) : 0;
+  setTimeout(() => startTimer('tmr-resp', Math.max(0, 10 * 60 - Math.max(0, pasados))), 300);
 }
 
 // ════════════════════════════════════════════════════════════
@@ -8468,7 +8534,7 @@ function mostrarModalPago(data, alCancelar) {
 
 // El pago se inicia desde elegirTecnico → mostrarModalConfirmarTecnico (flujo correcto)
 
-// ── Pago del adicional (solo desde el perfil del cliente) ─────
+// ── Pago del adicional (al aceptar, desde el inicio o el perfil) ──
 async function iniciarPagoAdicional(solicitudId) {
   const btn = document.getElementById('btn-pagar-adicional');
   if (btn) { btn.disabled = true; btn.textContent = 'Generando pago...'; }

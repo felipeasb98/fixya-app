@@ -4783,16 +4783,33 @@ function actualizarPantallaEnCamino() {
   if (el('cli-ec-mo')) el('cli-ec-mo').textContent = total;
 }
 
+// El técnico canceló y la solicitud volvió a buscar con otro número: seguir la
+// nueva, sin los datos del técnico anterior
+function seguirSolicitudNueva(anterior, id, codigo) {
+  const nueva = { id, codigo };
+  ['trabajo','total','rubroNombre','matEstimado','agendado','schedModo','fechaAgendada','bloqueAgendado','tieneFotos']
+    .forEach(k => { if (anterior[k] !== undefined) nueva[k] = anterior[k]; });
+  localStorage.setItem('fx_solicitud_activa', JSON.stringify(nueva));
+  if (typeof Solicitud !== 'undefined') Solicitud.id = id;
+  return nueva;
+}
+
 // ── Mostrar/ocultar card de solicitud activa en cli-home ──────
 async function actualizarCardSolActiva() {
-  const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+  let sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
   const container = document.getElementById('cli-home-sol-activa');
   if (!container) return;
   if (!sol.id) { container.style.display = 'none'; return; }
 
   try {
     // El backend responde { solicitud: {...} }
-    const data = (await apiFetch('/solicitudes/' + sol.id))?.solicitud;
+    let data = (await apiFetch('/solicitudes/' + sol.id))?.solicitud;
+    // Si el técnico canceló con la app cerrada, la solicitud sigue en la copia nueva
+    if (data?.estado === 'CANCELADO' && data.reemplazadaPorId) {
+      sol = seguirSolicitudNueva(sol, data.reemplazadaPorId);
+      showError('Tu técnico canceló. Tu solicitud volvió a buscar técnico.');
+      data = (await apiFetch('/solicitudes/' + sol.id))?.solicitud;
+    }
     const activos = ['PENDIENTE','CON_POSTULANTES','CONFIRMADO','EN_CAMINO','EN_TRABAJO','ESPERANDO_CONF'];
     if (!data || !activos.includes(data.estado)) {
       localStorage.removeItem('fx_solicitud_activa');
@@ -4802,6 +4819,7 @@ async function actualizarCardSolActiva() {
     }
     localStorage.setItem('fx_solicitud_activa', JSON.stringify({
       ...sol,
+      codigo: data.codigo || sol.codigo,
       trabajo: data.trabajo || sol.trabajo,
       estado: data.estado,
       total: sol.total || data.totalEstimado || 0,          // preservar total original
@@ -5174,7 +5192,8 @@ async function cargarStatsTecnico() {
     if (elPendientes) elPendientes.textContent = resumen.pendientes?.count ?? 0;
 
     if (lista) {
-      const recientes = (data.pagos || []).slice(0, 3);
+      // Lo devuelto al cliente no es plata del técnico: no va en verde en "recientes"
+      const recientes = (data.pagos || []).filter(p => p.estado !== 'REEMBOLSADO').slice(0, 3);
       const card = document.getElementById('tec-recientes-card');
       if (recientes.length === 0) {
         if (card) card.innerHTML = '<div style="padding:14px 13px;font-size:12px;color:var(--muted);text-align:center;">Aún no tienes trabajos.</div>';
@@ -6002,13 +6021,7 @@ function conectarSocketCliente() {
         localStorage.removeItem('fx_fotos_solicitud');
         clearInterval(window._pollingPostulantes);
         // La solicitud volvió sola a buscar técnico: seguirla con su nuevo número
-        if (data.nuevaSolicitudId) {
-          const nueva = { id: data.nuevaSolicitudId, codigo: data.nuevoCodigo };
-          ['trabajo','total','rubroNombre','matEstimado','agendado','schedModo','fechaAgendada','bloqueAgendado','tieneFotos']
-            .forEach(k => { if (sol[k] !== undefined) nueva[k] = sol[k]; });
-          localStorage.setItem('fx_solicitud_activa', JSON.stringify(nueva));
-          if (typeof Solicitud !== 'undefined') Solicitud.id = nueva.id;
-        }
+        if (data.nuevaSolicitudId) seguirSolicitudNueva(sol, data.nuevaSolicitudId, data.nuevoCodigo);
         const FLUJO = ['s-cli-tecnicos','s-cli-en-camino','s-cli-verificar-mat','s-cli-en-ejecucion','s-cli-reporte-faltante'];
         if (FLUJO.includes(document.querySelector('.screen.active')?.id || '')) go('cli-home');
       }

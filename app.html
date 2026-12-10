@@ -7131,12 +7131,13 @@ function actualizarPosicionTecnico(lat, lng) {
         origin: pos,
         destination: { lat: GPS.clienteLat, lng: GPS.clienteLng },
         travelMode: google.maps.TravelMode.DRIVING,
+        drivingOptions: { departureTime: new Date() }, // con tráfico, como al postular
       }, (result, status) => {
         if (status === 'OK') {
           GPS.directionsRenderer.setDirections(result);
           // Actualizar ETA desde Directions
           const leg = result.routes[0]?.legs[0];
-          if (leg) mostrarETA('📍 ' + leg.distance.text + ' · ~' + leg.duration.text);
+          if (leg) mostrarETA('📍 ' + leg.distance.text + ' · ~' + (leg.duration_in_traffic || leg.duration).text);
         }
       });
     }
@@ -7249,6 +7250,7 @@ function iniciarMapaCliente() {
     const socket = window._fixya_socket;
     if (socket) {
       socket.off('tecnico:ubicacion');
+      let ultimaConsulta = 0;
       socket.on('tecnico:ubicacion', (data) => {
         const pos = { lat: data.lat, lng: data.lng };
         if (_markerTecnicoCliente) _markerTecnicoCliente.setPosition(pos);
@@ -7259,16 +7261,14 @@ function iniciarMapaCliente() {
           bounds.extend(centro);
           _mapaCliente.fitBounds(bounds, { padding: 40 });
         }
-        // Actualizar ETA del cliente
-        const R = 6371;
-        const dLat = (centro.lat - data.lat) * Math.PI / 180;
-        const dLng = (centro.lng - data.lng) * Math.PI / 180;
-        const a = Math.sin(dLat/2)**2 + Math.cos(data.lat*Math.PI/180)*Math.cos(centro.lat*Math.PI/180)*Math.sin(dLng/2)**2;
-        const dist = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-        const etaMin = Math.round(dist / 30 * 60); // ~30 km/h en ciudad
-        const distStr = dist < 1 ? Math.round(dist*1000) + ' m' : dist.toFixed(1) + ' km';
-        const etaEl = document.getElementById('cli-ec-eta');
-        if (etaEl) etaEl.textContent = distStr + ' · ~' + etaMin + ' min';
+        // Tiempo de llegada del cliente: la ruta de Google Maps con el tráfico de
+        // ahora, como la del técnico (como mucho una consulta por minuto)
+        if (Date.now() - ultimaConsulta < 60000) return;
+        ultimaConsulta = Date.now();
+        tiempoDeViaje(pos, centro).then(v => {
+          const etaEl = document.getElementById('cli-ec-eta');
+          if (etaEl) etaEl.textContent = v.km + ' · ~' + v.min + ' min';
+        }).catch(() => { ultimaConsulta = 0; });
       });
     }
   });

@@ -4627,6 +4627,7 @@ window.go = function(id) {
   _goOriginal(id);
   // Al entrar a la lista de postulantes, cargar la del pedido abierto
   if (id === 'cli-tecnicos') cargarTecnicosDisponibles(getSolicitudActiva().id);
+  if (id === 'cli-en-ejecucion') pintarCliEnEjecucion();
 };
 
 // ── Obtener rubroId desde el backend ──────────────────────────
@@ -4882,6 +4883,25 @@ function botonPagarAdicional(s) {
 // porque las pantallas del cliente actúan sobre el activo
 function activarSolicitud(id) {
   if (id && getSolicitudActiva().id !== id) localStorage.setItem('fx_solicitud_activa', JSON.stringify({ id }));
+}
+
+// Quién está trabajando y desde qué hora (antes solo se llenaba al confirmar
+// materiales, que ya no es un paso: quedaba "Inicio: —")
+async function pintarCliEnEjecucion() {
+  const quien = document.getElementById('cli-ej-tecnico');
+  const inicio = document.getElementById('cli-ej-inicio');
+  if (quien) quien.textContent = 'Tu técnico está trabajando';
+  if (inicio) inicio.textContent = '';
+  const id = getSolicitudActiva().id;
+  if (!id) return;
+  try {
+    const s = (await apiFetch('/solicitudes/' + id))?.solicitud;
+    if (!s || getSolicitudActiva().id !== id) return;
+    if (s.tecnico?.nombre && quien) quien.textContent = s.tecnico.nombre + ' está trabajando';
+    if (s.trabajoInicioAt && inicio) {
+      inicio.textContent = 'Inicio: ' + new Date(s.trabajoInicioAt).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }) + ' hrs';
+    }
+  } catch {}
 }
 
 // Llevar a la pantalla desde la que se puede reintentar el pago
@@ -6394,6 +6414,7 @@ function conectarSocket() {
       console.log('[FixYa] pago_adicional_recibido', data);
       agregarNotif('tec', { icono: '💰', color: 'var(--accent)', titulo: 'Pago del adicional recibido', desc: 'Puedes continuar el trabajo' });
       showSuccess('💰 El cliente pagó el adicional. Puedes continuar.');
+      actualizarValorTec();
     });
 
     socket.on('notif:tarifa_aceptada', (data) => {
@@ -7287,6 +7308,7 @@ window.go = function(id) {
   }
   if (id === 'tec-en-trabajo') {
     setTimeout(() => { if (typeof poblarTecEnTrabajo === 'function') poblarTecEnTrabajo(); }, 100);
+    setTimeout(actualizarValorTec, 150);
     setTimeout(() => { if (typeof renderMaterialesVerificadosTec === 'function') renderMaterialesVerificadosTec(); }, 100);
   }
   if (id === 'tec-mat-verificar') {
@@ -7302,19 +7324,7 @@ window.go = function(id) {
   if (id === 'cli-rating') prepararCliRating();
   if (id === 'tec-cierre') {
     prepararTecCierre();
-    setTimeout(() => {
-      const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
-      const fmt = (n) => n ? '$' + Math.round(n).toLocaleString('es-CL') : '—';
-      const el = (id) => document.getElementById(id);
-      const mo = typeof montoNetoTecnico === 'function' ? montoNetoTecnico(sol.total || 0) : (sol.total || 0);
-      const mat = sol.matEstimado || 0;
-      if (el('cierre-mo')) el('cierre-mo').textContent = fmt(mo);
-      if (el('cierre-monto-mat')) el('cierre-monto-mat').textContent = mat > 0 ? fmt(mat) : 'Según boleta';
-      if (el('cierre-total')) el('cierre-total').textContent = fmt(mo);
-      // Actualizar timing text
-      const timing = el('cierre-timing');
-      if (REVISION_MATERIALES && timing && mat > 0) timing.innerHTML ='💸 Materiales ' + fmt(mat) + ' → hoy al subir boleta<br>💰 M.O. ' + fmt(mo) + ' → 48 hrs después de terminar';
-    }, 100);
+    setTimeout(() => { pintarTecCierre(); actualizarValorTec(); }, 100);
   }
   // Técnico sale de "en camino" → detener GPS
   const screenActual = document.querySelector('.screen.active');
@@ -8136,6 +8146,35 @@ function poblarTecEnTrabajo() {
   if (m2) m2.textContent = neto;
 }
 
+function pintarTecCierre() {
+  const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+  const fmt = (n) => n ? '$' + Math.round(n).toLocaleString('es-CL') : '—';
+  const el = (id) => document.getElementById(id);
+  const mo = typeof montoNetoTecnico === 'function' ? montoNetoTecnico(sol.total || 0) : (sol.total || 0);
+  const mat = sol.matEstimado || 0;
+  if (el('cierre-mo')) el('cierre-mo').textContent = fmt(mo);
+  if (el('cierre-monto-mat')) el('cierre-monto-mat').textContent = mat > 0 ? fmt(mat) : 'Según boleta';
+  if (el('cierre-total')) el('cierre-total').textContent = fmt(mo);
+  // Actualizar timing text
+  const timing = el('cierre-timing');
+  if (REVISION_MATERIALES && timing && mat > 0) timing.innerHTML ='💸 Materiales ' + fmt(mat) + ' → hoy al subir boleta<br>💰 M.O. ' + fmt(mo) + ' → 48 hrs después de terminar';
+}
+
+// Con el adicional pagado la obra vale más: lo que recibe el técnico se calcula
+// sobre el valor nuevo
+async function actualizarValorTec() {
+  const id = getSolicitudActiva().id;
+  if (!id) return;
+  try {
+    const s = (await apiFetch('/solicitudes/' + id))?.solicitud;
+    if (!s || getSolicitudActiva().id !== id) return;
+    if (s.modTarifaEstado !== 'aceptada' || adicionalSinPagar(s) || !s.totalFinal) return;
+    localStorage.setItem('fx_solicitud_activa', JSON.stringify({ ...getSolicitudActiva(), total: s.totalFinal }));
+    poblarTecEnTrabajo();
+    pintarTecCierre();
+  } catch {}
+}
+
 function poblarTecEnCamino() {
   const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
   const el = (id) => document.getElementById(id);
@@ -8574,17 +8613,29 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!sol.id) { go('cli-home'); return; }
       // Ya pagó: que no alcance a verse "Pagar ahora" con el dato anterior
       delete sol.sinPagar;
+      delete sol.adicionalPorPagar;
       localStorage.setItem('fx_solicitud_activa', JSON.stringify(sol));
 
-      if (sol.agendado) {
-        // Agendado → volver al inicio, mostrar card con fecha
-        showSuccess('Trabajo agendado. Te avisaremos cuando el técnico vaya en camino.');
-        go('cli-home');
-      } else {
-        // Lo antes posible → pantalla técnico en camino
-        if (typeof actualizarPantallaEnCamino === 'function') actualizarPantallaEnCamino();
-        go('cli-en-camino');
-      }
+      const trasPagoInicial = () => {
+        if (sol.agendado) {
+          // Agendado → volver al inicio, mostrar card con fecha
+          showSuccess('Trabajo agendado. Te avisaremos cuando el técnico vaya en camino.');
+          go('cli-home');
+        } else {
+          // Lo antes posible → pantalla técnico en camino
+          if (typeof actualizarPantallaEnCamino === 'function') actualizarPantallaEnCamino();
+          go('cli-en-camino');
+        }
+      };
+      // Lo pagado puede ser el adicional de un trabajo ya iniciado (antes se decía
+      // "tu técnico aún no ha salido"): la pantalla sale del estado real
+      apiFetch('/solicitudes/' + sol.id).then(r => {
+        const estado = r?.solicitud?.estado;
+        if (estado === 'EN_TRABAJO') go('cli-en-ejecucion');
+        else if (estado === 'ESPERANDO_CONF') go('cli-rating');
+        else if (estado === 'COMPLETADO') go('cli-historial');
+        else trasPagoInicial();
+      }).catch(trasPagoInicial);
     } else {
       showError(pago === 'fallido' ? 'El pago fue rechazado. Intenta de nuevo.' : 'Hubo un error con el pago. Intenta de nuevo.');
       // Dejarlo donde puede reintentar (el adicional se paga desde el perfil)
@@ -8698,6 +8749,7 @@ function mostrarModalPago(data, alCancelar) {
 
 // ── Pago del adicional (al aceptar, desde el inicio o el perfil) ──
 async function iniciarPagoAdicional(solicitudId) {
+  activarSolicitud(solicitudId); // al volver de Flow se muestra ese pedido
   const btn = document.getElementById('btn-pagar-adicional');
   if (btn) { btn.disabled = true; btn.textContent = 'Generando pago...'; }
   try {

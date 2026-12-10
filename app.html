@@ -4625,6 +4625,8 @@ window.go = function(id) {
     Solicitud.rubroNombre = RUBRO_MAP[id];
   }
   _goOriginal(id);
+  // Al entrar a la lista de postulantes, cargar la del pedido abierto
+  if (id === 'cli-tecnicos') cargarTecnicosDisponibles(getSolicitudActiva().id);
 };
 
 // ── Obtener rubroId desde el backend ──────────────────────────
@@ -4657,16 +4659,35 @@ async function getRubroId(nombre) {
 
 
 // ── Cargar técnicos disponibles desde el backend ──────────────
+// La lista de postulantes es de un pedido en particular: se recuerda de cuál,
+// para que con varios pedidos abiertos no se muestre ni se elija sobre otro
+let _tecListaDe = null, _tecListaVacia = null;
+
+function prepararListaTecnicos(id) {
+  const lista = document.getElementById('tec-lista');
+  const sub = document.getElementById('tec-sub');
+  if (!lista) return;
+  if (!_tecListaVacia) _tecListaVacia = { lista: lista.innerHTML, sub: sub ? sub.textContent : '' };
+  if (_tecListaDe === id) return;
+  lista.innerHTML = _tecListaVacia.lista;
+  if (sub) sub.textContent = _tecListaVacia.sub;
+  _tecListaDe = id;
+}
+
 async function cargarTecnicosDisponibles(solicitudId) {
+  // Solo se pinta la lista del pedido que está abierto
+  if (!solicitudId || solicitudId !== getSolicitudActiva().id) return;
+  prepararListaTecnicos(solicitudId);
   try {
-    // Obtener postulaciones de la solicitud (si ya hay)
-    // O mostrar los técnicos del seed como ejemplo
     const data = await apiFetch('/postulaciones/solicitud/' + solicitudId);
-    
+    if (solicitudId !== getSolicitudActiva().id) return; // abrió otro mientras tanto
+
     if (data.postulaciones && data.postulaciones.length > 0) {
-      renderizarTecnicos(data.postulaciones.map(p => p.tecnico));
+      renderizarTecnicos(data.postulaciones.map(p => p.tecnico), solicitudId, data.total || getSolicitudActiva().total);
+    } else if (document.querySelector('#tec-lista .tec-card')) {
+      _tecListaDe = null; // ya no queda nadie: volver a "Notificando técnicos"
+      prepararListaTecnicos(solicitudId);
     }
-    // Si no hay postulantes aún, la UI hardcodeada se mantiene
     // Socket.io notificará cuando lleguen postulaciones
   } catch {
     // Sin postulantes aún, se muestra la UI estática mientras llegan
@@ -4674,7 +4695,7 @@ async function cargarTecnicosDisponibles(solicitudId) {
 }
 
 // ── Renderizar tarjetas de técnicos reales ────────────────────
-function renderizarTecnicos(tecnicos) {
+function renderizarTecnicos(tecnicos, solicitudId, total) {
   const lista = document.getElementById('tec-lista');
   const sub = document.getElementById('tec-sub');
   if (!lista || tecnicos.length === 0) return;
@@ -4686,7 +4707,7 @@ function renderizarTecnicos(tecnicos) {
   lista.innerHTML = '';
 
   // El mismo monto que se muestra al confirmar y pagar (Solicitud.totalEstimado nunca se asigna)
-  const totalPedido = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}').total || window._lastTotal || 0;
+  const totalPedido = total || 0;
 
   tecnicos.forEach(tec => {
     const rating = parseFloat(tec.ratingPromedio || 5).toFixed(1);
@@ -4701,6 +4722,8 @@ function renderizarTecnicos(tecnicos) {
     const div = document.createElement('div');
     div.className = 'tec-card';
     div.dataset.tecnicoId = tec.id;
+    div.dataset.solicitudId = solicitudId;
+    div.dataset.total = totalPedido;
     div.dataset.nombre = tec.nombre;
     div.dataset.rating = rating;
     div.onclick = () => elegirTecnico(tec.id);
@@ -4726,19 +4749,14 @@ function renderizarTecnicos(tecnicos) {
 
 // ── Elegir técnico ────────────────────────────────────────────
 async function elegirTecnico(tecnicoId) {
-  const solicitudId = Solicitud.id || JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}').id;
+  const tarjeta = document.querySelector('[data-tecnico-id="' + tecnicoId + '"]');
+  // El pedido y el monto salen de la tarjeta que se tocó, no del último creado
+  const solicitudId = tarjeta?.dataset?.solicitudId || getSolicitudActiva().id;
   if (!solicitudId) { go('cli-en-camino'); return; }
 
-  const tarjeta = document.querySelector('[data-tecnico-id="' + tecnicoId + '"]');
   const nombre = tarjeta?.dataset?.nombre || 'El técnico';
   const rating = tarjeta?.dataset?.rating || '5.0';
-  const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
-
-  // Leer total desde múltiples fuentes en orden de prioridad
-  const total = sol.total ||
-    window._lastTotal ||
-    (typeof cotizacion !== 'undefined' ? cotizacion.total : 0) ||
-    0;
+  const total = Number(tarjeta?.dataset?.total) || getSolicitudActiva().total || 0;
 
   const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CL');
   mostrarModalConfirmarTecnico({ tecnicoId, nombre, rating, total, solicitudId, fmt });
@@ -4776,11 +4794,12 @@ function mostrarModalConfirmarTecnico({ tecnicoId, nombre, rating, total, solici
         method: 'POST', body: JSON.stringify({ tecnicoId }),
       });
       // Preservar id y total explícitamente — NO depender del spread
-      const solActual = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+      const previo = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+      const solActual = previo.id === solicitudId ? previo : {};
       localStorage.setItem('fx_solicitud_activa', JSON.stringify({
         ...solActual,
         id: solicitudId,                                    // siempre del scope, nunca del localStorage
-        total: solActual.total || total,                    // preservar total original
+        total: total || solActual.total,                    // el monto que se le mostró
         tecnicoNombre: data?.tecnico?.nombre || nombre,
         tecnicoId,
       }));
@@ -5719,6 +5738,8 @@ async function _soporteVer(id) {
   revisarSoporteSinLeer();
 }
 
+let _historialSolicitudes = []; // lo último que se listó en "Mis reparaciones"
+
 async function cargarHistorial() {
   const lista = document.getElementById('historial-lista');
   const loading = document.getElementById('historial-loading');
@@ -5728,6 +5749,7 @@ async function cargarHistorial() {
   try {
     const data = await apiFetch('/solicitudes/mis-solicitudes?limit=50');
     const solicitudes = Array.isArray(data) ? data : (data.solicitudes || []);
+    _historialSolicitudes = solicitudes;
     if (loading) loading.style.display = 'none';
 
     if (!solicitudes.length) {
@@ -5806,12 +5828,24 @@ async function cancelarDesdeHistorial(solicitudId) {
 
 function verSolicitudHistorial(id, estado, materialesConfirmados) {
   // Cargar esta solicitud como activa y navegar a pantalla correcta
-  const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
   const conTecnico = ['CONFIRMADO','EN_CAMINO','ACEPTADA'].includes(estado);
-  if (sol.id !== id) {
-    // La pantalla del técnico se llena desde el servidor: no arrastrar datos de otro pedido
-    localStorage.setItem('fx_solicitud_activa', JSON.stringify(conTecnico ? { id, estado } : { ...sol, id }));
-  }
+  // Los datos salen del pedido que se abre: nada de nombre, monto ni técnico de otro
+  const previo = getSolicitudActiva();
+  const s = _historialSolicitudes.find(x => x.id === id);
+  localStorage.setItem('fx_solicitud_activa', JSON.stringify({
+    ...(previo.id === id ? previo : {}),
+    id, estado,
+    ...(s && {
+      codigo: s.codigo,
+      trabajo: s.trabajo,
+      total: s.totalFinal || s.totalEstimado,
+      agendado: !!s.agendado,
+      fechaAgendada: s.fechaAgendada ? formatFechaCompleta(new Date(s.fechaAgendada)) : null,
+      bloqueAgendado: s.bloqueHorario || null,
+      tecnicoId: s.tecnicoId || undefined,
+      tecnicoNombre: s.tecnico?.nombre,
+    }),
+  }));
   const activos = ['PENDIENTE','CON_POSTULANTES'];
   if (activos.includes(estado)) {
     go('cli-tecnicos');
@@ -6122,8 +6156,8 @@ function conectarSocketCliente() {
     // Nuevo postulante → actualizar lista de técnicos
     socket.on('notif:nuevo_postulante', async (data) => {
       showSuccess('👷 Nuevo técnico disponible');
-      const solicitudId = Solicitud.id || JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}').id;
-      if (solicitudId) await cargarTecnicosDisponibles(solicitudId);
+      // Refrescar la lista del pedido que está abierto (puede haber varios)
+      await cargarTecnicosDisponibles(getSolicitudActiva().id);
       if (typeof actualizarCardSolActiva === 'function') actualizarCardSolActiva();
     });
 
@@ -6832,6 +6866,9 @@ async function irATecnicos() {
     // La solicitud ya lleva sus fotos: vaciar la galería para la próxima
     if (typeof _resetGaleriaFotos === 'function') _resetGaleriaFotos();
     fotoSolSubida = false;
+    // El próximo pedido parte limpio: se vuelven a pedir la dirección y la descripción
+    Solicitud.direccion = Solicitud.comuna = Solicitud.descripcion = Solicitud.latitud = Solicitud.longitud = null;
+    ['sol-desc', 'dir-depto'].forEach(i => { const campo = document.getElementById(i); if (campo) campo.value = ''; });
     const fp = document.getElementById('foto-preview');
     const fo = document.getElementById('foto-ok');
     if (fp) fp.style.display = 'flex';

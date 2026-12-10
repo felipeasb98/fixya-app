@@ -1930,6 +1930,8 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     <div style="font-size:11px;color:var(--muted);margin-top:2px;">Sin respuesta → técnico puede retirarse</div>
   </div>
 
+  <div id="resp-tarifa-cobro" style="display:none;font-size:12px;color:var(--muted);text-align:center;margin-bottom:10px;line-height:1.5;"></div>
+
   <div style="display:flex;gap:8px;">
     <button class="btn btn-r" onclick="respTarifa('rechaza')" style="flex:1;">✗ Rechazar</button>
     <button class="btn btn-a" onclick="respTarifa('acepta')" style="flex:2;">✓ Aceptar nueva tarifa</button>
@@ -2194,7 +2196,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
 
     <div class="row" style="cursor:pointer;" onclick="go('cli-faq')"><span class="rl">❓ Preguntas frecuentes</span><span class="rv rb">›</span></div>
     <div class="row" style="cursor:pointer;" onclick="go('cli-soporte')"><span class="rl">💬 Soporte</span><span class="rv rb">›</span></div>
-    <div class="row" style="cursor:pointer;"><span class="rl">Método de pago</span><span class="rv rb">WebPay ›</span></div>
+    <div class="row" style="cursor:pointer;" onclick="tocarMetodoPago()"><span class="rl">Método de pago</span><span class="rv rb" id="cli-metodo-pago">— ›</span></div>
     <div class="row" style="cursor:pointer;" onclick="toggleModo()"><span class="rl">Apariencia</span><span class="rv rb" id="modo-label">🌙 Oscuro ›</span></div>
     <div class="row" style="cursor:pointer;" onclick="activarPushDesdePerfil()"><span class="rl">Notificaciones</span><span class="rv rg" id="cli-notif-estado">—</span></div>
     <div class="row" style="cursor:pointer;" onclick="go('s0')"><span class="rl" style="color:var(--red);">Cerrar sesión</span></div>
@@ -2687,6 +2689,7 @@ function go(id) {
   if (fullId === 's-cli-home') setTimeout(actualizarCardSolActiva, 50);
   if (fullId === 's-cli-historial') setTimeout(cargarHistorial, 50);  if (fullId === 's-cli-home') setTimeout(actualizarCardSolActiva, 50);
   if (fullId === 's-cli-perfil') setTimeout(() => { if (typeof revisarAdicionalPendiente === 'function') revisarAdicionalPendiente(); }, 50);
+  if (fullId === 's-cli-perfil') setTimeout(() => { if (typeof pintarMetodoPago === 'function') pintarMetodoPago(); }, 50);
   if (fullId === 's-tec-mod-tarifa') setTimeout(() => { if (typeof poblarTecModTarifa === 'function') poblarTecModTarifa(); }, 50);
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarStatsTecnico === 'function') cargarStatsTecnico(); }, 50);
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarTrabajosDisponibles === 'function') cargarTrabajosDisponibles(); }, 50);
@@ -7987,10 +7990,16 @@ async function respTarifa(decision) {
   if (!res) return; // cambiarEstado ya mostró el error
 
   if (aceptar) {
-    // El pago se abre de inmediato: el técnico espera ese pago para hacer lo adicional.
-    // (Cuando haya tarjeta guardada, aquí se cobrará solo.)
-    showSuccess('✅ Tarifa aceptada. Paga el adicional para que el técnico continúe.');
     const id = getSolicitudActiva().id;
+    // Con tarjeta guardada el servidor ya lo cobró al aceptar
+    if (res.cobro?.ok) {
+      showSuccess('✅ Tarifa aceptada. Se cobraron $' + Math.round(res.cobro.monto).toLocaleString('es-CL') + ' a tu tarjeta.');
+      go('cli-en-ejecucion');
+      return;
+    }
+    // Si no, el pago se abre de inmediato: el técnico espera ese pago para hacer lo adicional
+    if (res.cobro && !res.cobro.sinTarjeta) showError(res.cobro.mensaje);
+    else showSuccess('✅ Tarifa aceptada. Paga el adicional para que el técnico continúe.');
     go('cli-home');
     await iniciarPagoAdicional(id);
   } else {
@@ -8034,6 +8043,18 @@ async function poblarRespTarifa(solicitudId) {
 
     const solActual = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
     localStorage.setItem('fx_solicitud_activa', JSON.stringify({ ...solActual, id: solicitudId }));
+
+    // Con tarjeta guardada, aceptar cobra: se avisa antes de decidir
+    const aviso = el('resp-tarifa-cobro');
+    if (aviso) {
+      aviso.style.display = 'none';
+      apiFetch('/pagos/tarjeta').then(r => {
+        if (!r?.tarjeta) return;
+        aviso.textContent = 'Al aceptar se cobran ' + fmt((sol.totalFinal || 0) - (sol.totalEstimado || 0))
+          + ' a tu tarjeta ' + nombreTarjeta(r.tarjeta) + '.';
+        aviso.style.display = 'block';
+      }).catch(() => {});
+    }
     return sol;
   } catch {}
 }
@@ -8597,6 +8618,121 @@ document.addEventListener('DOMContentLoaded', () => {
 // FIXYA — Módulo de Pagos con Flow
 // ============================================================
 
+// Qué mostrar con un pago recién aprobado (al volver de Flow o cobrado a la tarjeta)
+function trasPagoAprobado() {
+  showSuccess('✅ Pago recibido. El dinero está en escrow hasta 48 horas después de terminado el trabajo.');
+  const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+  if (!sol.id) { go('cli-home'); return; }
+  // Ya pagó: que no alcance a verse "Pagar ahora" con el dato anterior
+  delete sol.sinPagar;
+  delete sol.adicionalPorPagar;
+  localStorage.setItem('fx_solicitud_activa', JSON.stringify(sol));
+
+  const trasPagoInicial = (s) => {
+    if (s?.agendado ?? sol.agendado) {
+      // Agendado → volver al inicio, mostrar card con fecha
+      showSuccess('Trabajo agendado. Te avisaremos cuando el técnico vaya en camino.');
+      go('cli-home');
+    } else {
+      // Lo antes posible → pantalla técnico en camino
+      if (typeof actualizarPantallaEnCamino === 'function') actualizarPantallaEnCamino();
+      go('cli-en-camino');
+    }
+  };
+  // Lo pagado puede ser el adicional de un trabajo ya iniciado (antes se decía
+  // "tu técnico aún no ha salido"): la pantalla sale del estado real
+  apiFetch('/solicitudes/' + sol.id).then(r => {
+    const estado = r?.solicitud?.estado;
+    if (estado === 'EN_TRABAJO') go('cli-en-ejecucion');
+    else if (estado === 'ESPERANDO_CONF') go('cli-rating');
+    else if (estado === 'COMPLETADO') go('cli-historial');
+    else trasPagoInicial(r?.solicitud);
+  }).catch(() => trasPagoInicial());
+}
+
+// ── Tarjeta guardada ──────────────────────────────────────────
+// La tarjeta se escribe en la página de Flow: FixYa solo conoce marca y 4 últimos
+function nombreTarjeta(t) { return t.marca + ' ··' + t.ultimos4; }
+let _tarjetaGuardada = null;
+
+async function pintarMetodoPago() {
+  const el = document.getElementById('cli-metodo-pago');
+  if (!el) return;
+  try {
+    _tarjetaGuardada = (await apiFetch('/pagos/tarjeta'))?.tarjeta || null;
+    el.textContent = _tarjetaGuardada ? nombreTarjeta(_tarjetaGuardada) + ' ›' : 'Agregar tarjeta ›';
+  } catch { el.textContent = '— ›'; }
+}
+
+// pendiente: el pago que quedó a medias, para retomarlo al volver
+async function guardarTarjeta(pendiente) {
+  try {
+    const r = await apiFetch('/pagos/tarjeta/registrar', { method: 'POST' });
+    if (pendiente) localStorage.setItem('fx_pagar_tras_tarjeta', JSON.stringify(pendiente));
+    else localStorage.removeItem('fx_pagar_tras_tarjeta');
+    window.location.href = r.url;
+  } catch (err) {
+    showError(err.message || 'No se pudo abrir el registro de la tarjeta');
+  }
+}
+
+async function tocarMetodoPago() {
+  if (_tarjetaGuardada) {
+    const si = await preguntar('Quitar tarjeta', 'Dejaremos de cobrar a tu tarjeta ' + nombreTarjeta(_tarjetaGuardada) + '. Podrás seguir pagando en la página de Flow.', 'Quitar tarjeta');
+    if (!si) return;
+    try {
+      await apiFetch('/pagos/tarjeta', { method: 'DELETE' });
+      showSuccess('Tarjeta quitada.');
+    } catch (err) { showError(err.message || 'No se pudo quitar la tarjeta'); }
+    pintarMetodoPago();
+    return;
+  }
+  const si = await preguntar('Guardar tarjeta', 'La escribes una sola vez en la página de Flow (FixYa no ve ni guarda el número). Después los pagos se cobran sin salir de la app.', 'Guardar mi tarjeta', 'btn-a');
+  if (si) guardarTarjeta();
+}
+
+async function pagarConTarjeta(modal, boton, data) {
+  const texto = boton.textContent;
+  boton.disabled = true;
+  boton.textContent = 'Cobrando...';
+  try {
+    await apiFetch('/pagos/cobrar-tarjeta', {
+      method: 'POST',
+      body: JSON.stringify({ solicitudId: data.solicitudId, tipo: data.tipo }),
+    });
+    modal.remove();
+    activarSolicitud(data.solicitudId);
+    trasPagoAprobado();
+  } catch (err) {
+    showError(err.message || 'No se pudo cobrar a tu tarjeta');
+    boton.disabled = false;
+    boton.textContent = texto;
+  }
+}
+
+// Vuelta desde la página de registro de tarjeta de Flow
+(function detectarRetornoTarjeta() {
+  const resultado = new URLSearchParams(window.location.search).get('tarjeta');
+  if (!resultado) return;
+  window.history.replaceState({}, '', window.location.pathname);
+
+  setTimeout(() => {
+    let pendiente = null;
+    try { pendiente = JSON.parse(localStorage.getItem('fx_pagar_tras_tarjeta') || 'null'); } catch {}
+    localStorage.removeItem('fx_pagar_tras_tarjeta');
+
+    if (resultado === 'ok') showSuccess('✅ Tarjeta guardada.');
+    else showError('No se pudo guardar la tarjeta. Intenta de nuevo.');
+
+    if (!pendiente) { go('cli-perfil'); return; }
+    // Se retoma el pago que quedó a medias: el resumen ya trae la tarjeta
+    activarSolicitud(pendiente.solicitudId);
+    go('cli-home');
+    if (pendiente.tipo === 'adicional') iniciarPagoAdicional(pendiente.solicitudId);
+    else iniciarPago(pendiente.solicitudId);
+  }, 1200);
+})();
+
 // ── Detectar retorno de Flow ──────────────────────────────────
 (function detectarRetornoPago() {
   const params = new URLSearchParams(window.location.search);
@@ -8608,34 +8744,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   setTimeout(() => {
     if (pago === 'ok') {
-      showSuccess('✅ Pago recibido. El dinero está en escrow hasta 48 horas después de terminado el trabajo.');
-      const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
-      if (!sol.id) { go('cli-home'); return; }
-      // Ya pagó: que no alcance a verse "Pagar ahora" con el dato anterior
-      delete sol.sinPagar;
-      delete sol.adicionalPorPagar;
-      localStorage.setItem('fx_solicitud_activa', JSON.stringify(sol));
-
-      const trasPagoInicial = () => {
-        if (sol.agendado) {
-          // Agendado → volver al inicio, mostrar card con fecha
-          showSuccess('Trabajo agendado. Te avisaremos cuando el técnico vaya en camino.');
-          go('cli-home');
-        } else {
-          // Lo antes posible → pantalla técnico en camino
-          if (typeof actualizarPantallaEnCamino === 'function') actualizarPantallaEnCamino();
-          go('cli-en-camino');
-        }
-      };
-      // Lo pagado puede ser el adicional de un trabajo ya iniciado (antes se decía
-      // "tu técnico aún no ha salido"): la pantalla sale del estado real
-      apiFetch('/solicitudes/' + sol.id).then(r => {
-        const estado = r?.solicitud?.estado;
-        if (estado === 'EN_TRABAJO') go('cli-en-ejecucion');
-        else if (estado === 'ESPERANDO_CONF') go('cli-rating');
-        else if (estado === 'COMPLETADO') go('cli-historial');
-        else trasPagoInicial();
-      }).catch(trasPagoInicial);
+      trasPagoAprobado();
     } else {
       showError(pago === 'fallido' ? 'El pago fue rechazado. Intenta de nuevo.' : 'Hubo un error con el pago. Intenta de nuevo.');
       // Dejarlo donde puede reintentar (el adicional se paga desde el perfil)
@@ -8672,7 +8781,7 @@ async function iniciarPago(solicitudId) {
     localStorage.setItem('fx_solicitud_activa', JSON.stringify(sol));
 
     // Mostrar modal de pago antes de redirigir. Si lo cierra, queda donde puede reintentar
-    mostrarModalPago(data, verPagoPendiente);
+    mostrarModalPago({ ...data, solicitudId, tipo: 'inicial' }, verPagoPendiente);
 
   } catch (err) {
     console.error('[FixYa] Error pagos/iniciar:', err.message);
@@ -8732,15 +8841,30 @@ function mostrarModalPago(data, alCancelar) {
         🔒 <strong style="color:var(--text);">Pago protegido en escrow.</strong> El técnico recibe el dinero 48 horas después de terminar el trabajo, salvo que reportes un problema.
       </div>
 
-      <button onclick="window.location.href='${urlPago}'" style="width:100%;padding:14px;border-radius:12px;background:var(--accent2);color:#1A0F00;font-family:'Syne',sans-serif;font-size:15px;font-weight:700;border:none;cursor:pointer;margin-bottom:8px;">
+      <button data-pagar style="width:100%;padding:14px;border-radius:12px;background:var(--accent2);color:#1A0F00;font-family:'Syne',sans-serif;font-size:15px;font-weight:700;border:none;cursor:pointer;margin-bottom:8px;">
         Pagar $${Math.round(monto).toLocaleString('es-CL')} →
       </button>
+      <button data-otra style="width:100%;padding:12px;border-radius:12px;background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.13);color:rgba(240,244,255,.8);font-family:'Syne',sans-serif;font-size:14px;font-weight:700;cursor:pointer;margin-bottom:8px;"></button>
       <button data-cancelar style="width:100%;padding:12px;border-radius:12px;background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.13);color:rgba(240,244,255,.8);font-family:'Syne',sans-serif;font-size:14px;font-weight:700;cursor:pointer;">
         Cancelar
       </button>
     </div>
   `;
 
+  // Con tarjeta guardada se cobra aquí mismo; si no, se paga en Flow y se ofrece guardarla
+  const pagar = overlay.querySelector('[data-pagar]');
+  const otra = overlay.querySelector('[data-otra]');
+  const irAFlow = () => { window.location.href = urlPago; };
+  if (data.tarjeta) {
+    pagar.textContent = 'Pagar $' + Math.round(monto).toLocaleString('es-CL') + ' con ' + nombreTarjeta(data.tarjeta);
+    pagar.onclick = () => pagarConTarjeta(overlay, pagar, data);
+    otra.textContent = 'Pagar de otra forma';
+    otra.onclick = irAFlow;
+  } else {
+    pagar.onclick = irAFlow;
+    otra.textContent = '💳 Guardar mi tarjeta para no repetir esto';
+    otra.onclick = () => guardarTarjeta({ solicitudId: data.solicitudId, tipo: data.tipo });
+  }
   overlay.querySelector('[data-cancelar]').onclick = () => { overlay.remove(); if (alCancelar) alCancelar(); };
   document.body.appendChild(overlay);
 }
@@ -8757,7 +8881,7 @@ async function iniciarPagoAdicional(solicitudId) {
       method: 'POST',
       body: JSON.stringify({ solicitudId }),
     });
-    mostrarModalPago(data);
+    mostrarModalPago({ ...data, solicitudId, tipo: 'adicional' });
   } catch (err) {
     showError(err.message || 'Error al iniciar el pago del adicional');
     if (btn) { btn.disabled = false; btn.textContent = 'Pagar ahora →'; }

@@ -828,7 +828,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
 <!-- TÉCNICO — EN CAMINO -->
 <div class="screen" id="s-tec-en-camino">
 <div class="status"><span>9:58</span><span>🔧 En curso</span><span>📶</span></div>
-<div class="topbar"><div class="back-btn" onclick="back()">←</div><div class="topbar-title">En camino</div></div>
+<div class="topbar"><div class="back-btn" onclick="back()">←</div><div class="topbar-title" id="tec-ec-titulo">En camino</div></div>
 <div class="wrap">
   <div class="status-badge sb-on"><div style="font-size:16px;">🚗</div><div><div style="font-size:13px;font-weight:700;color:var(--accent);" id="tec-ec-eta-label">En camino al domicilio</div><div style="font-size:11px;color:var(--muted);" id="tec-eta-texto">Calculando ruta...</div></div></div>
   <div id="mapa-tecnico" style="width:100%;height:220px;border-radius:12px;border:.5px solid var(--border);margin-bottom:8px;overflow:hidden;background:var(--card2);">
@@ -1983,6 +1983,8 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
   </div>
   <!-- Solo con el técnico elegido y sin pago: reintentar el pago -->
   <button class="btn btn-a" id="btn-pagar" onclick="iniciarPago()" style="display:none;margin-bottom:10px;">Pagar ahora</button>
+  <!-- Pasados 30 min de la hora estimada de llegada: cancelar sin costo -->
+  <button id="btn-no-llego" onclick="cancelarSolicitudActiva()" style="display:none;width:100%;margin-bottom:10px;padding:11px;background:rgba(245,166,35,.1);border:.5px solid rgba(245,166,35,.35);border-radius:10px;font-size:13px;font-weight:700;color:var(--accent2);cursor:pointer;">El técnico no llegó — cancelar sin costo</button>
   <div class="mat-rev" style="padding:10px 12px;background:rgba(77,158,255,.07);border:.5px solid rgba(77,158,255,.2);border-radius:10px;font-size:12px;color:var(--blue);line-height:1.5;margin-bottom:10px;">
     📸 El técnico subirá foto de los materiales al llegar. Tendrás <strong>10 min</strong> para verificar.
   </div>
@@ -4851,6 +4853,9 @@ function actualizarPantallaEnCamino() {
       fechaAgendada: actual.fechaAgendada || (data.fechaAgendada ? formatFechaCompleta(new Date(data.fechaAgendada)) : null),
       bloqueAgendado: actual.bloqueAgendado || data.bloqueHorario || null,
       sinPagar: faltaPago(data),
+      noLlegoDesde: data.noLlegoDesde || null,
+      latCliente: data.latitud ?? actual.latCliente,
+      lngCliente: data.longitud ?? actual.lngCliente,
     };
     localStorage.setItem('fx_solicitud_activa', JSON.stringify(nueva));
     pintarEnCamino(nueva);
@@ -4935,6 +4940,11 @@ function pintarEnCamino(sol) {
   }
   poner('cli-ec-trabajo', sol.trabajo || '—');
   poner('cli-ec-mo', sol.total ? '$' + Number(sol.total).toLocaleString('es-CL') : '—');
+  // "No llegó": aparece cuando pasa la hora que fija el servidor
+  const desde = salio && sol.noLlegoDesde ? Date.parse(sol.noLlegoDesde) : 0;
+  if (el('btn-no-llego')) el('btn-no-llego').style.display = desde && Date.now() >= desde ? '' : 'none';
+  clearTimeout(window._tNoLlego);
+  if (desde > Date.now()) window._tNoLlego = setTimeout(() => pintarEnCamino(sol), desde - Date.now() + 1000);
 }
 
 // El técnico canceló y la solicitud volvió a buscar con otro número: seguir la
@@ -5359,12 +5369,10 @@ async function abrirMiTrabajo(id) {
     latCliente: t.pagado ? t.latitud : null,
     lngCliente: t.pagado ? t.longitud : null,
     clienteNombre: t.usuario?.nombre || '',
+    estado: t.estado,
   }));
 
-  if (t.estado === 'CONFIRMADO') {
-    const r = await cambiarEstado('en-camino');
-    if (!r) return; // cambiarEstado ya mostró el error
-  }
+  // La salida la marca el técnico con "Voy en camino": abrir el trabajo no la marca
   go(t.estado === 'EN_TRABAJO' ? 'tec-en-trabajo' : 'tec-en-camino');
 }
 
@@ -6408,8 +6416,8 @@ function conectarSocket() {
         return;
       }
       // Lo antes posible / emergencia y sin otro trabajo: partir de inmediato
-      agregarNotif('tec', { icono: '💰', color: 'var(--accent)', titulo: 'Pago recibido', desc: 'Dirigete al domicilio' });
-      showSuccess('Pago recibido! Dirigete al domicilio.');
+      agregarNotif('tec', { icono: '💰', color: 'var(--accent)', titulo: 'Pago recibido', desc: 'Toca «Voy en camino» al salir' });
+      showSuccess('Pago recibido! Toca «Voy en camino» cuando salgas.');
       await abrirMiTrabajo(id);
     });
 
@@ -6885,6 +6893,8 @@ async function irATecnicos() {
       bloqueAgendado: esAgenda ? schedBloque : null,
       fotosProblema: [],
       tieneFotos: fotosSubidas.length,
+      latCliente: Solicitud.latitud,
+      lngCliente: Solicitud.longitud,
     }));
 
     // La solicitud ya lleva sus fotos: vaciar la galería para la próxima
@@ -7044,6 +7054,7 @@ async function prepararTecEnCamino() {
           latCliente: s.latitud,
           lngCliente: s.longitud,
           clienteNombre: s.usuario?.nombre || '',
+          estado: s.estado,
         }));
       }
     } catch (e) { console.warn('[FixYa] no se pudo obtener la dirección exacta', e); }
@@ -7119,6 +7130,9 @@ function actualizarPosicionTecnico(lat, lng) {
   if (!GPS.directionsService && GPS.clienteLat && GPS.clienteLng) {
     calcularETA(lat, lng, GPS.clienteLat, GPS.clienteLng);
   }
+
+  // Antes de "Voy en camino" la ubicación no se comparte
+  if (!tecSalio()) return;
 
   // Emitir por Socket.io al cliente en tiempo real
   const socket = window._fixya_socket;
@@ -7251,6 +7265,10 @@ window.pedirUbicacion = function() {
     (pos) => {
       const lat = pos.coords.latitude;
       const lng = pos.coords.longitude;
+
+      // Mandan las coordenadas de la dirección elegida: el GPS del teléfono solo
+      // sirve si la dirección no las trajo (se puede pedir desde otro lugar)
+      if (typeof Solicitud !== 'undefined' && Solicitud.latitud != null) return;
 
       // Guardar en estado solicitud
       if (typeof Solicitud !== 'undefined') {
@@ -7636,9 +7654,39 @@ async function tecAceptarYPartir() {
 // ════════════════════════════════════════════════════════════
 // TÉCNICO — Llegó al domicilio → inicio de trabajo
 // ════════════════════════════════════════════════════════════
-const textoBtnLlegue = () => REVISION_MATERIALES ? '📍 Llegué — verificar materiales →' : '📍 Llegué — comenzar trabajo →';
+// Pagado y sin salir: el mismo botón primero marca la salida y después la llegada
+function tecSalio() { return getSolicitudActiva().estado !== 'CONFIRMADO'; }
+function textoBtnLlegue() {
+  if (!tecSalio()) return '🚗 Voy en camino →';
+  return REVISION_MATERIALES ? '📍 Llegué — verificar materiales →' : '📍 Llegué — comenzar trabajo →';
+}
+
+function pintarTecSalida() {
+  const salio = tecSalio();
+  const el = (id) => document.getElementById(id);
+  if (el('tec-ec-titulo')) el('tec-ec-titulo').textContent = salio ? 'En camino' : 'Antes de salir';
+  if (el('tec-ec-eta-label')) el('tec-ec-eta-label').textContent = salio ? 'En camino al domicilio' : 'Toca «Voy en camino» al salir';
+  const btn = document.querySelector('#s-tec-en-camino .btn-g');
+  if (btn) { btn.disabled = false; btn.textContent = textoBtnLlegue(); }
+}
+
+async function tecSalir() {
+  const btn = document.querySelector('#s-tec-en-camino .btn-g');
+  if (btn) { btn.disabled = true; btn.textContent = 'Registrando...'; }
+  const r = await cambiarEstado('en-camino');
+  if (r) {
+    localStorage.setItem('fx_solicitud_activa', JSON.stringify({ ...getSolicitudActiva(), estado: 'EN_CAMINO' }));
+    showSuccess('🚗 Avisamos al cliente que vas en camino.');
+    cargarMisTrabajos();
+    // Primera posición para el cliente, sin esperar a que el técnico se mueva
+    GPS._ultimaRuta = 0;
+    navigator.geolocation?.getCurrentPosition(p => actualizarPosicionTecnico(p.coords.latitude, p.coords.longitude), () => {});
+  }
+  pintarTecSalida();
+}
 
 async function tecLlego() {
+  if (!tecSalio()) return tecSalir();
   // Sin revisión de materiales, este toque ya inicia el trabajo: confirmar antes
   if (!REVISION_MATERIALES &&
       !(await preguntar('¿Ya estás en el domicilio?', 'Al confirmar comienza el trabajo y le avisamos al cliente.', 'Sí, comenzar', 'btn-g'))) return;
@@ -8205,6 +8253,7 @@ function poblarTecEnCamino() {
   if (el('tec-ec-trabajo')) el('tec-ec-trabajo').textContent = sol.trabajo || '—';
   if (el('tec-ec-mo')) el('tec-ec-mo').textContent = sol.total ? fmt(montoNetoTecnico(sol.total)) : '—';
   if (el('tec-ec-dir')) el('tec-ec-dir').textContent = sol.direccion || sol.comuna || '—';
+  pintarTecSalida();
 
   // Materiales del rubro
   const mats = getMaterialesRubro(sol.rubroNombre || sol.rubro);

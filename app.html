@@ -6326,6 +6326,7 @@ function conectarSocket() {
       // la dirección del cliente solo se revela con el pago (notif:pago_recibido)
       if (data && data.solicitudId) quitarTrabajoDisponible(data.solicitudId);
       cargarMisTrabajos();
+      cargarTrabajosDisponibles(); // con un inmediato asignado quedan solo los agendados
     });
 
     socket.on('notif:pago_recibido', async (data) => {
@@ -6450,6 +6451,7 @@ function conectarSocket() {
         if (FLUJO.includes(document.querySelector('.screen.active')?.id || '')) go('tec-home');
       }
       cargarMisTrabajos();
+      cargarTrabajosDisponibles(); // quedó libre: vuelven los inmediatos
     });
 
     // El cliente reportó un material faltante (antes el aviso no se mostraba)

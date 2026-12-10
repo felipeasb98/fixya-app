@@ -818,6 +818,12 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
       <div class="dr"><span class="dl" style="font-size:10px;color:var(--muted);">Tú recibes garantizado</span><span class="dv rg" style="font-size:10px;" id="tec-alerta-com"></span></div>
     </div>
   </div>
+  <!-- Pedidos inmediatos: hora de llegada, nunca antes de lo que demora el viaje -->
+  <div class="card" id="tec-alerta-llegada" style="display:none;margin-bottom:9px;">
+    <div style="font-size:11px;color:var(--accent2);font-weight:700;margin-bottom:6px;">🕒 ¿A QUÉ HORA PUEDES LLEGAR?</div>
+    <input type="time" id="tec-alerta-hora" style="width:100%;box-sizing:border-box;padding:11px;background:var(--card2);border:.5px solid var(--border);border-radius:9px;color:var(--text);font-size:18px;font-weight:700;color-scheme:dark;">
+    <div id="tec-alerta-hora-hint" style="font-size:11px;color:var(--muted);margin-top:5px;line-height:1.4;"></div>
+  </div>
   <div style="display:flex;gap:8px;">
     <button class="btn btn-ghost btn-sm" onclick="tecnicoRechazarTrabajo()" style="flex:1;">✗ Rechazar</button>
     <button class="btn btn-g" id="btn-tec-aceptar" onclick="tecAceptarYPartir()" style="flex:2;">✓ Aceptar →</button>
@@ -1979,6 +1985,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
   <div class="card" style="margin-bottom:10px;">
     <div class="row"><span class="rl">Trabajo</span><span class="rv" id="cli-ec-trabajo">—</span></div>
     <div class="row"><span class="rl">Total del trabajo</span><span class="rv rg" id="cli-ec-mo">—</span></div>
+    <div class="row" id="cli-ec-llegada-row" style="display:none;"><span class="rl">Hora de llegada</span><span class="rv" id="cli-ec-llegada">—</span></div>
     <div class="row"><span class="rl">Estado</span><span class="rv"><span class="tag tg" style="font-size:10px;" id="cli-ec-estado">✓ Confirmado</span></span></div>
   </div>
   <!-- Solo con el técnico elegido y sin pago: reintentar el pago -->
@@ -4689,7 +4696,7 @@ async function cargarTecnicosDisponibles(solicitudId) {
     if (solicitudId !== getSolicitudActiva().id) return; // abrió otro mientras tanto
 
     if (data.postulaciones && data.postulaciones.length > 0) {
-      renderizarTecnicos(data.postulaciones.map(p => p.tecnico), solicitudId, data.total || getSolicitudActiva().total);
+      renderizarTecnicos(data.postulaciones.map(p => ({ ...p.tecnico, llegadaEstimada: p.llegadaEstimada })), solicitudId, data.total || getSolicitudActiva().total);
     } else if (document.querySelector('#tec-lista .tec-card')) {
       _tecListaDe = null; // ya no queda nadie: volver a "Notificando técnicos"
       prepararListaTecnicos(solicitudId);
@@ -4732,12 +4739,14 @@ function renderizarTecnicos(tecnicos, solicitudId, total) {
     div.dataset.total = totalPedido;
     div.dataset.nombre = tec.nombre;
     div.dataset.rating = rating;
+    div.dataset.llegada = tec.llegadaEstimada || '';
     div.onclick = () => elegirTecnico(tec.id);
     div.innerHTML = `
       <div class="tec-av" style="background:rgba(0,229,160,.12);overflow:hidden;">${tec.avatarUrl && _urlSegura(tec.avatarUrl) ? '<img src="' + _urlSegura(tec.avatarUrl) + '" alt="" style="width:100%;height:100%;object-fit:cover;">' : '👷'}</div>
       <div style="flex:1;">
         <div style="font-size:13px;font-weight:700;">${_escHtml(tec.nombre)}</div>
         <div style="font-size:11px;color:var(--muted);">${starsHtml} <span style="color:var(--accent2);font-weight:700;">${rating}</span> · ${tec.trabajosCompletados || 0} trabajos</div>
+        ${tec.llegadaEstimada ? '<div style="font-size:11px;color:var(--accent);margin-top:3px;">🕒 Puede llegar a las ' + horaCorta(tec.llegadaEstimada) + '</div>' : ''}
         <div style="display:flex;gap:4px;margin-top:4px;">
           <span class="tag tg" style="font-size:9px;">✓ Verificado</span>
           ${tec.plan === 'fundador' ? '<span class="tag ta" style="font-size:9px;">⭐ Fundador</span>' : ''}
@@ -4765,10 +4774,11 @@ async function elegirTecnico(tecnicoId) {
   const total = Number(tarjeta?.dataset?.total) || getSolicitudActiva().total || 0;
 
   const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CL');
-  mostrarModalConfirmarTecnico({ tecnicoId, nombre, rating, total, solicitudId, fmt });
+  const llegada = tarjeta?.dataset?.llegada || '';
+  mostrarModalConfirmarTecnico({ tecnicoId, nombre, rating, total, solicitudId, fmt, llegada });
 }
 
-function mostrarModalConfirmarTecnico({ tecnicoId, nombre, rating, total, solicitudId, fmt }) {
+function mostrarModalConfirmarTecnico({ tecnicoId, nombre, rating, total, solicitudId, fmt, llegada }) {
   const overlay = document.createElement('div');
   overlay.id = 'modal-confirmar-tec';
   overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:2000;display:flex;align-items:flex-end;justify-content:center;';
@@ -4783,6 +4793,7 @@ function mostrarModalConfirmarTecnico({ tecnicoId, nombre, rating, total, solici
     '<div style="font-size:12px;color:var(--accent2);">⭐ ' + _escHtml(rating) + '</div></div></div>' +
     '<div style="background:var(--card2);border-radius:12px;padding:14px;margin-bottom:14px;">' +
     '<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;border-bottom:.5px solid var(--border);"><span style="color:var(--muted);">Total del trabajo</span><span style="font-family:\'JetBrains Mono\';font-weight:700;">' + fmt(total) + '</span></div>' +
+    (llegada ? '<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;border-bottom:.5px solid var(--border);"><span style="color:var(--muted);">Puede llegar a las</span><span style="font-weight:700;">' + horaCorta(llegada) + '</span></div>' : '') +
     '<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;"><span style="color:var(--muted);">Estado del pago</span><span style="color:var(--accent);font-weight:600;">🔒 En escrow</span></div></div>' +
     '<div style="padding:9px 12px;background:rgba(0,229,160,.06);border:.5px solid rgba(0,229,160,.2);border-radius:10px;font-size:12px;color:var(--muted);margin-bottom:16px;line-height:1.5;">' +
     '🔒 <strong style="color:var(--text);">Pago protegido.</strong> El técnico recibe el dinero 48 horas después de terminar el trabajo, salvo que reportes un problema.</div>' +
@@ -4854,6 +4865,7 @@ function actualizarPantallaEnCamino() {
       bloqueAgendado: actual.bloqueAgendado || data.bloqueHorario || null,
       sinPagar: faltaPago(data),
       noLlegoDesde: data.noLlegoDesde || null,
+      llegadaAt: data.llegadaComprometidaAt || null,
       latCliente: data.latitud ?? actual.latCliente,
       lngCliente: data.longitud ?? actual.lngCliente,
     };
@@ -4940,8 +4952,11 @@ function pintarEnCamino(sol) {
   }
   poner('cli-ec-trabajo', sol.trabajo || '—');
   poner('cli-ec-mo', sol.total ? '$' + Number(sol.total).toLocaleString('es-CL') : '—');
+  // Hora a la que se comprometió el técnico (pedidos inmediatos ya pagados)
+  if (el('cli-ec-llegada-row')) el('cli-ec-llegada-row').style.display = sol.llegadaAt ? '' : 'none';
+  if (sol.llegadaAt) poner('cli-ec-llegada', horaCorta(sol.llegadaAt));
   // "No llegó": aparece cuando pasa la hora que fija el servidor
-  const desde = salio && sol.noLlegoDesde ? Date.parse(sol.noLlegoDesde) : 0;
+  const desde = sol.noLlegoDesde ? Date.parse(sol.noLlegoDesde) : 0;
   if (el('btn-no-llego')) el('btn-no-llego').style.display = desde && Date.now() >= desde ? '' : 'none';
   clearTimeout(window._tNoLlego);
   if (desde > Date.now()) window._tNoLlego = setTimeout(() => pintarEnCamino(sol), desde - Date.now() + 1000);
@@ -5250,9 +5265,11 @@ function verTrabajoDisponible(solicitudId) {
     latCliente: data.latitud,
     lngCliente: data.longitud,
     comuna: data.comuna || '',
+    agendado: !!data.agendado,
   }));
   poblarTecAlerta(data);
   go('tec-alerta');
+  prepararHoraLlegada();
 }
 
 // ── Técnico rechaza trabajo → quitarlo de la lista ───────────
@@ -7055,6 +7072,7 @@ async function prepararTecEnCamino() {
           lngCliente: s.longitud,
           clienteNombre: s.usuario?.nombre || '',
           estado: s.estado,
+          llegadaAt: s.llegadaComprometidaAt || null,
         }));
       }
     } catch (e) { console.warn('[FixYa] no se pudo obtener la dirección exacta', e); }
@@ -7618,6 +7636,98 @@ function poblarTecAlerta(data) {
   agregarTrabajoDisponible(data);
 }
 
+// ── Hora de llegada del técnico (pedidos inmediatos) ──────────
+let _viaje = null; // { id, min, km } del trabajo que está mirando
+
+function horaCorta(fecha) {
+  const d = new Date(fecha);
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+// Lo más temprano que puede prometer: ahora más el viaje, redondeado a 5 min
+function minimoLlegada(viajeMin) {
+  const d = new Date(Date.now() + (viajeMin + 1) * 60000);
+  d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
+  return d;
+}
+
+function horaElegida(valor) {
+  const m = /^(\d{2}):(\d{2})/.exec(valor || '');
+  if (!m) return null;
+  const d = new Date();
+  d.setHours(+m[1], +m[2], 0, 0);
+  // Pasada la medianoche: "00:30" elegido a las 23:50 es de mañana
+  if (d.getTime() < Date.now() && d.getTime() + 86400000 - Date.now() <= 12 * 3600000) d.setDate(d.getDate() + 1);
+  return d;
+}
+
+function posicionTecnico() {
+  return new Promise((ok) => {
+    if (!navigator.geolocation) return ok(null);
+    setTimeout(() => ok(null), 20000); // permiso sin contestar
+    navigator.geolocation.getCurrentPosition(
+      p => ok({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => ok(null),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+  });
+}
+
+// Minutos en auto con el tráfico de ahora, según Google Maps
+function tiempoDeViaje(origen, destino) {
+  return new Promise((ok, mal) => {
+    if (!window.google?.maps && !document.getElementById('gmaps-script')) cargarGoogleMaps(() => {});
+    let intentos = 0;
+    const pedir = () => {
+      if (!window.google?.maps?.DirectionsService) {
+        if (++intentos > 50) return mal(new Error('maps'));
+        return setTimeout(pedir, 200);
+      }
+      new google.maps.DirectionsService().route({
+        origin: origen,
+        destination: destino,
+        travelMode: google.maps.TravelMode.DRIVING,
+        drivingOptions: { departureTime: new Date() },
+      }, (res, estado) => {
+        const tramo = res?.routes?.[0]?.legs?.[0];
+        if (estado !== 'OK' || !tramo) return mal(new Error('maps'));
+        const segundos = (tramo.duration_in_traffic || tramo.duration).value;
+        ok({ min: Math.max(1, Math.ceil(segundos / 60)), km: tramo.distance.text });
+      });
+    };
+    pedir();
+  });
+}
+
+async function prepararHoraLlegada() {
+  const el = (id) => document.getElementById(id);
+  const caja = el('tec-alerta-llegada'), input = el('tec-alerta-hora'), hint = el('tec-alerta-hora-hint');
+  if (!caja) return;
+  const sol = getTecViendo();
+  _viaje = null;
+  caja.style.display = sol.agendado ? 'none' : '';
+  if (sol.agendado) return;
+  input.value = '';
+  input.disabled = true;
+  hint.onclick = null;
+  hint.textContent = 'Calculando tu tiempo de viaje...';
+  try {
+    const origen = await posicionTecnico();
+    if (!origen) throw new Error('ubicacion');
+    const destino = sol.latCliente != null ? { lat: sol.latCliente, lng: sol.lngCliente } : sol.comuna + ', Chile';
+    const viaje = await tiempoDeViaje(origen, destino);
+    if (getTecViendo().id !== sol.id) return; // pasó a mirar otro trabajo
+    _viaje = { id: sol.id, ...viaje };
+    const minimo = horaCorta(minimoLlegada(viaje.min));
+    input.disabled = false;
+    input.value = minimo;
+    hint.textContent = 'Mínimo ' + minimo + ': son ' + viaje.min + ' min en auto (' + viaje.km + ') según Google Maps.';
+  } catch (e) {
+    if (getTecViendo().id !== sol.id) return;
+    hint.textContent = (e.message === 'ubicacion' ? 'Activa la ubicación para calcular tu viaje.' : 'No pudimos calcular tu viaje.') + ' Toca aquí para reintentar.';
+    hint.onclick = prepararHoraLlegada;
+  }
+}
+
 async function tecAceptarYPartir() {
   const btn = document.querySelector('#s-tec-alerta .btn-g');
   // El botón es el mismo para todos los trabajos: dejarlo siempre listo para el siguiente
@@ -7632,11 +7742,29 @@ async function tecAceptarYPartir() {
     go('tec-home'); return;
   }
 
+  const postulacion = { solicitudId: sol.id, mensaje: 'Disponible' };
+  if (!sol.agendado) {
+    const input = document.getElementById('tec-alerta-hora');
+    if (!_viaje || _viaje.id !== sol.id) {
+      showError('Falta calcular tu tiempo de viaje');
+      restaurar(); return;
+    }
+    const llegada = horaElegida(input.value);
+    if (!llegada || llegada.getTime() < Date.now() + _viaje.min * 60000) {
+      const minimo = horaCorta(minimoLlegada(_viaje.min));
+      input.value = minimo;
+      showError('Con ' + _viaje.min + ' min de viaje, lo más temprano que puedes llegar es a las ' + minimo);
+      restaurar(); return;
+    }
+    postulacion.tiempoEta = _viaje.min;
+    postulacion.llegadaAt = llegada.toISOString();
+  }
+
   try {
     // Postularse — el cliente verá la card y elegirá al técnico
     await apiFetch('/postulaciones', {
       method: 'POST',
-      body: JSON.stringify({ solicitudId: sol.id, mensaje: 'Disponible', tiempoEta: 15 }),
+      body: JSON.stringify(postulacion),
     });
   } catch (err) {
     restaurar();
@@ -7665,7 +7793,9 @@ function pintarTecSalida() {
   const salio = tecSalio();
   const el = (id) => document.getElementById(id);
   if (el('tec-ec-titulo')) el('tec-ec-titulo').textContent = salio ? 'En camino' : 'Antes de salir';
-  if (el('tec-ec-eta-label')) el('tec-ec-eta-label').textContent = salio ? 'En camino al domicilio' : 'Toca «Voy en camino» al salir';
+  const hora = getSolicitudActiva().llegadaAt;
+  if (el('tec-ec-eta-label')) el('tec-ec-eta-label').textContent = (salio ? 'En camino al domicilio' : 'Toca «Voy en camino» al salir')
+    + (hora ? ' · llega a las ' + horaCorta(hora) : '');
   const btn = document.querySelector('#s-tec-en-camino .btn-g');
   if (btn) { btn.disabled = false; btn.textContent = textoBtnLlegue(); }
 }

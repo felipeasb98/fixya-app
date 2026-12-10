@@ -757,6 +757,14 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     </div>
     <div id="tec-mis-trabajos-lista"></div>
   </div>
+  <!-- Pedidos a los que postuló y el cliente aún no elige — se puebla dinámicamente -->
+  <div id="tec-postulaciones" style="display:none;margin-bottom:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <div style="font-size:11px;font-weight:700;color:var(--blue);text-transform:uppercase;letter-spacing:.5px;">🙋 Mis postulaciones</div>
+      <div id="tec-postulaciones-count" style="font-size:11px;color:var(--muted);"></div>
+    </div>
+    <div id="tec-postulaciones-lista"></div>
+  </div>
   <!-- Lista de trabajos disponibles — se puebla dinámicamente -->
   <div id="tec-trabajos-disponibles" style="display:none;margin-bottom:12px;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -783,11 +791,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
 <div class="status"><span>9:41</span><span>⚡ Trabajo nuevo</span><span>📶</span></div>
 <div class="topbar"><div class="back-btn" onclick="back()">←</div><div class="topbar-title">Trabajo disponible</div></div>
 <div class="wrap">
-  <div class="timer-box">
-    <div style="font-size:11px;color:var(--muted);margin-bottom:3px;">⏳ Tiempo para decidir</div>
-    <div class="timer-num" id="tmr-tec">5:00</div>
-    <div style="font-size:11px;color:var(--muted);margin-top:2px;">Si no respondes, pasa al siguiente técnico</div>
-  </div>
+  <div style="font-size:11px;color:var(--muted);margin-bottom:9px;">El cliente elige entre los técnicos que se ofrecen.</div>
   <div class="card" style="margin-bottom:9px;">
     <div style="display:flex;justify-content:space-between;margin-bottom:9px;">
       <div style="font-size:14px;font-weight:700;" id="tec-alerta-trabajo">Reparación fuga cañería</div>
@@ -856,6 +860,8 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
   </div>
   <button onclick="abrirChatTrabajo()" style="width:100%;padding:9px;background:rgba(77,158,255,.07);border:.5px solid rgba(77,158,255,.2);border-radius:10px;font-size:12px;font-weight:600;color:var(--blue);cursor:pointer;margin-bottom:8px;">💬 Chatear con el cliente</button>
   <button class="btn btn-g" onclick="tecLlego()">📍 Llegué — comenzar trabajo →</button>
+  <button id="btn-tec-ausente" onclick="avisarClienteAusente()" style="display:none;width:100%;margin-top:8px;padding:11px;background:rgba(245,166,35,.1);border:.5px solid rgba(245,166,35,.35);border-radius:10px;font-size:13px;font-weight:700;color:var(--accent2);cursor:pointer;">🚪 El cliente no está</button>
+  <div id="tec-ausente-info" style="display:none;margin-top:6px;font-size:11px;color:var(--muted);line-height:1.5;text-align:center;"></div>
   <button onclick="cancelarTrabajo()" style="width:100%;margin-top:8px;padding:9px;background:rgba(255,77,109,.08);border:.5px solid rgba(255,77,109,.25);border-radius:10px;color:var(--red);font-size:12px;font-weight:600;cursor:pointer;">✕ No puedo ir</button>
 </div>
 </div>
@@ -928,7 +934,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
 <div class="status"><span>10:15</span><span>🔨 En ejecución</span><span>📶</span></div>
 <div class="topbar"><div class="back-btn" onclick="back()">←</div><div class="topbar-title">Trabajo en curso</div></div>
 <div class="wrap">
-  <div class="status-badge sb-on"><div style="font-size:16px;">🔨</div><div><div style="font-size:13px;font-weight:700;color:var(--accent);">Técnicos verificados · En ejecución</div><div style="font-size:11px;color:var(--muted);">Tú recibes <span id="tec-ent-monto">—</span></div></div></div>
+  <div class="status-badge sb-on"><div style="font-size:16px;">🔨</div><div><div style="font-size:13px;font-weight:700;color:var(--accent);">Trabajo en ejecución</div><div style="font-size:11px;color:var(--muted);">Tú recibes <span id="tec-ent-monto">—</span></div></div></div>
   <div class="card mat-rev" style="margin-bottom:9px;">
     <div style="font-size:10px;color:var(--accent);font-weight:700;margin-bottom:8px;">✅ MATERIALES VERIFICADOS POR CLIENTE</div>
     <div style="display:flex;flex-direction:column;gap:4px;" id="mat-list-verificados"></div>
@@ -2694,7 +2700,6 @@ function go(id) {
     window.scrollTo(0, 0);
   }
   // Timers
-  if (fullId === 's-tec-alerta') startTimer('tmr-tec', 5 * 60);
   if (fullId === 's-cli-home') setTimeout(actualizarCardSolActiva, 50);
   if (fullId === 's-cli-historial') setTimeout(cargarHistorial, 50);  if (fullId === 's-cli-home') setTimeout(actualizarCardSolActiva, 50);
   if (fullId === 's-cli-perfil') setTimeout(() => { if (typeof revisarAdicionalPendiente === 'function') revisarAdicionalPendiente(); }, 50);
@@ -4882,6 +4887,7 @@ function actualizarPantallaEnCamino() {
       pagarAntesDe: data.pagarAntesDe || null,
       noLlegoDesde: data.noLlegoDesde || null,
       llegadaAt: data.llegadaComprometidaAt || null,
+      ausenciaDesde: data.retiroPorAusenciaDesde || null,
       latCliente: data.latitud ?? actual.latCliente,
       lngCliente: data.longitud ?? actual.lngCliente,
     };
@@ -4978,6 +4984,16 @@ function pintarEnCamino(sol) {
       : sinPagar ? (sol.pagarAntesDe ? 'Paga antes de las ' + horaCorta(sol.pagarAntesDe) + ' o el técnico queda libre' : 'Falta tu pago para que pueda salir')
       : sol.agendado && sol.fechaAgendada ? '📅 ' + sol.fechaAgendada + (sol.bloqueAgendado ? ' · ' + sol.bloqueAgendado : '')
       : 'Te avisaremos cuando salga hacia tu domicilio';
+  }
+  // El técnico avisó que está en la puerta y no hay nadie
+  if (salio && sol.ausenciaDesde) {
+    const hasta = Date.parse(sol.ausenciaDesde);
+    poner('cli-ec-barra', '🚪 En tu puerta');
+    poner('cli-ec-titulo', 'Tu técnico está en tu domicilio');
+    poner('cli-ec-nombre', nombre + ' está en la puerta');
+    poner('cli-ec-eta', hasta > Date.now()
+      ? 'Recíbelo antes de las ' + horaCorta(hasta) + ' o puede retirarse (cargo de visita $5.000)'
+      : 'Ya puede retirarse y cobrar el cargo de visita de $5.000');
   }
   poner('cli-ec-trabajo', sol.trabajo || '—');
   poner('cli-ec-mo', sol.total ? '$' + Number(sol.total).toLocaleString('es-CL') : '—');
@@ -5224,6 +5240,7 @@ function renderizarTrabajosDisponibles() {
 // del servidor reemplaza a la local (quita los que otro técnico ya tomó).
 async function cargarTrabajosDisponibles() {
   if (Session.rol() !== 'tecnico') return;
+  cargarMisPostulaciones();
   let r;
   try { r = await apiFetch('/solicitudes/disponibles'); }
   catch (e) { console.warn('[FixYa] no se pudieron cargar trabajos disponibles', e); return; }
@@ -5254,6 +5271,66 @@ async function cargarTrabajosDisponibles() {
     };
   });
   renderizarTrabajosDisponibles();
+}
+
+// ── Mis postulaciones (técnico) ──────────────────────────────
+let _postulaciones = [], _tPostVence = null;
+
+async function cargarMisPostulaciones() {
+  if (Session.rol() !== 'tecnico') return;
+  try { _postulaciones = (await apiFetch('/postulaciones/mias')).postulaciones || []; }
+  catch (e) { console.warn('[FixYa] no se pudieron cargar las postulaciones', e); return; }
+  renderizarMisPostulaciones();
+}
+
+function renderizarMisPostulaciones() {
+  const wrap = document.getElementById('tec-postulaciones');
+  const lista = document.getElementById('tec-postulaciones-lista');
+  const count = document.getElementById('tec-postulaciones-count');
+  if (!wrap || !lista) return;
+  clearTimeout(_tPostVence);
+  if (!_postulaciones.length) { wrap.style.display = 'none'; return; }
+  wrap.style.display = '';
+  if (count) count.textContent = _postulaciones.length + (_postulaciones.length > 1 ? ' abiertas' : ' abierta');
+
+  const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CL');
+  let proxima = Infinity; // la oferta que vence primero: ahí se vuelve a pintar
+  lista.innerHTML = _postulaciones.map(p => {
+    const llegada = !p.agendado && p.llegadaAt ? Date.parse(p.llegadaAt) : null;
+    const vencida = llegada !== null && llegada <= Date.now();
+    if (llegada && !vencida) proxima = Math.min(proxima, llegada);
+    const mod = etiquetaModalidad(p);
+    const estado = vencida ? '⏱️ Venció (ofreciste las ' + horaCorta(p.llegadaAt) + '): el cliente ya no la ve'
+      : p.enPausa ? '⏸️ El cliente no la ve mientras tengas otro trabajo inmediato'
+      : llegada ? '🕒 Ofreciste llegar a las ' + horaCorta(p.llegadaAt) + ' · el cliente aún no elige'
+      : 'El cliente aún no elige';
+    const boton = (txt, fn, color, borde) => '<button onclick="' + fn + '(\'' + _escHtml(p.solicitudId) + '\')" style="flex:1;padding:7px;background:transparent;border:.5px solid ' + borde + ';border-radius:8px;color:' + color + ';font-size:11px;font-weight:600;cursor:pointer;">' + txt + '</button>';
+    return '<div class="hl-a hl" style="margin-bottom:8px;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;">' +
+      '<div style="font-size:13px;font-weight:700;">' + _escHtml(p.trabajo || 'Trabajo') + '</div>' +
+      '<span class="' + mod.cls + '" style="font-size:9px;white-space:nowrap;">' + _escHtml(mod.txt) + '</span></div>' +
+      '<div style="font-size:11px;color:var(--muted);margin-bottom:4px;">📍 ' + _escHtml(p.direccion || '—') + '</div>' +
+      '<div style="font-size:11px;color:var(--muted);margin-bottom:6px;">' + estado + '</div>' +
+      '<div style="font-size:11px;color:var(--muted);margin-bottom:8px;">Tú recibes <strong style="color:var(--accent);">' + fmt(montoNetoTecnico(p.totalEstimado || 0)) + '</strong></div>' +
+      '<div style="display:flex;gap:6px;">' +
+      (vencida ? boton('Ofrecer otra hora', 'ofrecerOtraHora', 'var(--accent)', 'rgba(0,229,160,.3)') : '') +
+      boton('✕ Retirar oferta', 'retirarPostulacion', 'var(--red)', 'rgba(255,77,109,.25)') +
+      '</div></div>';
+  }).join('');
+  if (proxima < Infinity) _tPostVence = setTimeout(() => { renderizarMisPostulaciones(); cargarTrabajosDisponibles(); }, proxima - Date.now() + 1500);
+}
+
+async function retirarPostulacion(id) {
+  if (!(await preguntar('¿Retirar tu oferta?', 'El cliente dejará de verla. Puedes volver a postular mientras el pedido siga abierto.', 'Sí, retirarla'))) return;
+  try { await apiFetch('/postulaciones/' + id, { method: 'DELETE' }); showSuccess('Oferta retirada'); }
+  catch (e) { showError(e.message || 'No se pudo retirar la oferta'); }
+  cargarTrabajosDisponibles(); // el pedido vuelve a la lista de disponibles
+}
+
+async function ofrecerOtraHora(id) {
+  await cargarTrabajosDisponibles();
+  if (!_trabajosDisponibles[id]) { showError('Ese pedido no está disponible para ti en este momento'); return; }
+  verTrabajoDisponible(id);
 }
 
 // Etiqueta de modalidad para listas y alerta: agendado (con fecha y bloque
@@ -5317,7 +5394,6 @@ function tecnicoRechazarTrabajo() {
     } catch {}
   }
   localStorage.removeItem('fx_tec_viendo');
-  if (typeof stopTimer === 'function') stopTimer('tmr-tec', '—');
   go('tec-home');
 }
 
@@ -6247,6 +6323,19 @@ function conectarSocketCliente() {
       if (typeof revisarSoporteSinLeer === 'function') revisarSoporteSinLeer();
     });
 
+    // El técnico está en la puerta y no encuentra a nadie
+    socket.on('notif:cliente_ausente', (data) => {
+      showError((data && data.cuerpo) || 'Tu técnico está en la puerta.');
+      agregarNotif('cli', { icono: '🚪', color: 'var(--accent2)', titulo: 'Tu técnico está en la puerta', desc: 'Recíbelo antes de que se retire' });
+      activarSolicitud(data?.solicitudId);
+      verPagoPendiente(); // abre y actualiza la pantalla de seguimiento
+    });
+
+    // Un técnico retiró su oferta: la lista del pedido abierto se pide de nuevo
+    socket.on('notif:oferta_retirada', (data) => {
+      cargarTecnicosDisponibles(data?.solicitudId);
+    });
+
     // No se pagó a tiempo: el técnico quedó libre y hay que elegir de nuevo
     socket.on('notif:plazo_pago_vencido', (data) => {
       showError(data?.cuerpo || 'Se venció el plazo para pagar. Elige de nuevo un técnico.');
@@ -7130,6 +7219,7 @@ async function prepararTecEnCamino() {
           clienteNombre: s.usuario?.nombre || '',
           estado: s.estado,
           llegadaAt: s.llegadaComprometidaAt || null,
+          ausenciaDesde: s.retiroPorAusenciaDesde || null,
         }));
       }
     } catch (e) { console.warn('[FixYa] no se pudo obtener la dirección exacta', e); }
@@ -7324,7 +7414,8 @@ function iniciarMapaCliente() {
         ultimaConsulta = Date.now();
         tiempoDeViaje(pos, centro).then(v => {
           const etaEl = document.getElementById('cli-ec-eta');
-          if (etaEl) etaEl.textContent = v.km + ' · ~' + v.min + ' min';
+          // Con el aviso de "no hay nadie" en pantalla, ya llegó
+          if (etaEl && !getSolicitudActiva().ausenciaDesde) etaEl.textContent = v.km + ' · ~' + v.min + ' min';
         }).catch(() => { ultimaConsulta = 0; });
       });
     }
@@ -7617,6 +7708,8 @@ function poblarTecAlerta(data) {
   const neto = montoNetoTecnico(data.totalEstimado || data.moBase || 0);
 
   if (el('tec-alerta-trabajo')) el('tec-alerta-trabajo').textContent = trabajo;
+  // La duración es la del catálogo para ese trabajo, la misma que ve el cliente
+  if (el('tec-alerta-dur')) el('tec-alerta-dur').textContent = (typeof INFO_DATA !== 'undefined' && INFO_DATA[trabajo]?.dur) || '—';
 
   // Badge urgencia
   const badge = el('tec-alerta-urgencia');
@@ -7829,8 +7922,8 @@ async function tecAceptarYPartir() {
     return;
   }
   restaurar();
-  stopTimer('tmr-tec', 'Postulado ✓');
   quitarTrabajoDisponible(sol.id);
+  cargarMisPostulaciones();
   showSuccess('Postulacion enviada. Esperando que el cliente te elija...');
   // Puede postular a varios: vuelve al inicio, donde siguen los demás
   go('tec-home');
@@ -7855,6 +7948,51 @@ function pintarTecSalida() {
     + (hora ? ' · llega a las ' + horaCorta(hora) : '');
   const btn = document.querySelector('#s-tec-en-camino .btn-g');
   if (btn) { btn.disabled = false; btn.textContent = textoBtnLlegue(); }
+  pintarTecAusente();
+}
+
+// ── El cliente no está: avisar, esperar 15 min y retirarse ───
+let _tAusente = null;
+
+function pintarTecAusente() {
+  const btn = document.getElementById('btn-tec-ausente');
+  const info = document.getElementById('tec-ausente-info');
+  if (!btn || !info) return;
+  clearTimeout(_tAusente);
+  const sol = getSolicitudActiva();
+  const desde = sol.ausenciaDesde ? Date.parse(sol.ausenciaDesde) : null;
+  const espera = !!desde && desde > Date.now();
+  btn.style.display = sol.estado === 'EN_CAMINO' ? '' : 'none';
+  info.style.display = sol.estado === 'EN_CAMINO' && desde ? '' : 'none';
+  btn.disabled = espera;
+  btn.style.opacity = espera ? '.55' : '1';
+  btn.textContent = !desde ? '🚪 El cliente no está'
+    : espera ? '⏳ Esperando al cliente…' : '🚪 Retirarme: el cliente no apareció';
+  if (!desde) return;
+  info.textContent = espera
+    ? 'Le avisamos al cliente. Si no aparece, puedes retirarte desde las ' + horaCorta(desde) + '.'
+    : 'Ya puedes retirarte. Si el cliente apareció, toca «Llegué».';
+  if (espera) _tAusente = setTimeout(pintarTecAusente, desde - Date.now() + 1000);
+}
+
+async function avisarClienteAusente() {
+  const sol = getSolicitudActiva();
+  if (!sol.id) return;
+  if (sol.ausenciaDesde) { cancelarTrabajo(sol.id); return; } // ya esperó: retirarse
+  if (!(await preguntar('¿Estás en el domicilio y no hay nadie?',
+    'Le avisaremos al cliente. Si no aparece en 15 minutos podrás retirarte y recibir el cargo de visita de $5.000.', 'Sí, avisar'))) return;
+  const btn = document.getElementById('btn-tec-ausente');
+  if (btn) { btn.disabled = true; btn.textContent = 'Comprobando tu ubicación...'; }
+  const pos = await posicionTecnico();
+  try {
+    if (!pos) throw new Error('Activa la ubicación: se usa para confirmar que estás en el domicilio');
+    const r = await apiFetch('/solicitudes/' + sol.id + '/cliente-ausente', { method: 'PATCH', body: JSON.stringify(pos) });
+    localStorage.setItem('fx_solicitud_activa', JSON.stringify({ ...getSolicitudActiva(), ausenciaDesde: r.retiroPorAusenciaDesde }));
+    showSuccess('Avisamos al cliente.');
+  } catch (e) {
+    showError(e.message || 'No se pudo enviar el aviso');
+  }
+  pintarTecAusente();
 }
 
 async function tecSalir() {

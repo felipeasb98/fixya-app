@@ -2690,7 +2690,11 @@ function go(id) {
   if (fullId === 's-tec-mod-tarifa') setTimeout(() => { if (typeof poblarTecModTarifa === 'function') poblarTecModTarifa(); }, 50);
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarStatsTecnico === 'function') cargarStatsTecnico(); }, 50);
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarTrabajosDisponibles === 'function') cargarTrabajosDisponibles(); }, 50);
-  if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarMisTrabajos === 'function') cargarMisTrabajos(); }, 50);
+  if (fullId === 's-tec-home') setTimeout(async () => {
+    if (typeof cargarMisTrabajos !== 'function') return;
+    await cargarMisTrabajos();
+    if (document.querySelector('#s-tec-home.active') && typeof calificarPendiente === 'function') calificarPendiente();
+  }, 50);
   if (fullId === 's-tec-home' || fullId === 's-cli-home') setTimeout(() => { if (typeof revisarPush === 'function') revisarPush(); }, 800);
   if (fullId === 's-tec-perfil' || fullId === 's-tec-pagos') setTimeout(() => { if (typeof cargarCuentaBancaria === 'function') cargarCuentaBancaria(); }, 100);
   if (fullId === 's-cli-soporte') setTimeout(() => { if (typeof configurarContactoSoporte === 'function') configurarContactoSoporte(); if (typeof revisarSoporteSinLeer === 'function') revisarSoporteSinLeer(); }, 50);
@@ -3854,7 +3858,7 @@ const API = 'https://fixya-backend-production.up.railway.app/api';
 // Datos guardados en el teléfono que pertenecen a UNA persona. Si entra otra cuenta en el mismo
 // navegador no deben heredarse (antes un técnico nuevo veía las notificaciones, la solicitud
 // activa y las direcciones favoritas de quien había usado la app antes).
-const FX_DATOS_USUARIO = ['fx_notif_tec', 'fx_notif_cli', 'fx_solicitud_activa', 'fx_fotos_solicitud', 'fx_tec_viendo', 'fx_tec_rechazados', 'fx_dir_favoritas'];
+const FX_DATOS_USUARIO = ['fx_notif_tec', 'fx_notif_cli', 'fx_solicitud_activa', 'fx_fotos_solicitud', 'fx_tec_viendo', 'fx_tec_rechazados', 'fx_tec_por_calificar', 'fx_dir_favoritas'];
 
 const Session = {
   save(data) {
@@ -4840,6 +4844,27 @@ function adicionalSinPagar(solicitud) {
   return solicitud?.modTarifaEstado === 'aceptada' && !(solicitud.pagos || []).some(p => p.tipo === 'adicional' && p.escrowAt);
 }
 
+// …y que todavía corresponde cobrar: se puede pagar aunque el trabajo ya esté
+// confirmado. Con un reclamo de por medio, no.
+function adicionalPorCobrar(solicitud) {
+  return ['EN_TRABAJO', 'ESPERANDO_CONF', 'COMPLETADO'].includes(solicitud?.estado)
+    && !solicitud.disputaEstado && adicionalSinPagar(solicitud);
+}
+
+function botonPagarAdicional(s) {
+  if (!adicionalPorCobrar(s)) return '';
+  const inicial = (s.pagos || []).find(p => p.tipo === 'inicial');
+  const monto = Math.round((s.totalFinal || 0) - (inicial?.monto || 0));
+  if (!inicial || monto <= 0) return '';
+  return '<div style="padding:0 13px 10px;"><button class="btn btn-a" onclick="iniciarPagoAdicional(\'' + _escHtml(s.id) + '\')">💳 Pagar adicional $' + monto.toLocaleString('es-CL') + ' →</button></div>';
+}
+
+// Un aviso puede ser de otro pedido que el activo: ese pasa a ser el activo,
+// porque las pantallas del cliente actúan sobre el activo
+function activarSolicitud(id) {
+  if (id && getSolicitudActiva().id !== id) localStorage.setItem('fx_solicitud_activa', JSON.stringify({ id }));
+}
+
 // Llevar a la pantalla desde la que se puede reintentar el pago
 function verPagoPendiente() {
   actualizarPantallaEnCamino();
@@ -5739,6 +5764,7 @@ async function cargarHistorial() {
           '<div style="font-size:11px;color:var(--muted);">' + fecha + ' · ' + _escHtml(s.codigo) + '</div></div>' +
           '<div>' + estadoLabel(s.estado) + '</div></div>' +
           avisosDevolucion(s.pagos) +
+          botonPagarAdicional(s) +
           (esActivo ? '<div style="padding:0 13px 10px;"><button onclick="cancelarDesdeHistorial(\'' + s.id + '\')" style="width:100%;padding:7px;background:rgba(255,77,109,.07);border:.5px solid rgba(255,77,109,.2);border-radius:8px;color:var(--red);font-size:11px;font-weight:600;cursor:pointer;">✕ Cancelar esta solicitud</button></div>' : '') +
           (dentroVentanaDisputa ? '<div style="padding:0 13px 10px;"><button onclick="irADisputarDesdeHistorial(\'' + s.id + '\')" style="width:100%;padding:7px;background:rgba(255,77,109,.07);border:.5px solid rgba(255,77,109,.2);border-radius:8px;color:var(--red);font-size:11px;font-weight:600;cursor:pointer;">⚠️ Reportar un problema</button></div>' : '') +
           '</div>';
@@ -6128,6 +6154,7 @@ function conectarSocketCliente() {
 
     // Técnico llegó y comenzó. Con revisión de materiales: verificarlos (10 min)
     socket.on('notif:trabajo_iniciado', (data) => {
+      activarSolicitud(data?.solicitudId);
       if (!REVISION_MATERIALES) {
         showSuccess('📍 Tu técnico llegó y comenzó el trabajo.');
         if (typeof actualizarCardSolActiva === 'function') actualizarCardSolActiva();
@@ -6161,14 +6188,16 @@ function conectarSocketCliente() {
     socket.on('notif:mod_tarifa', async (data) => {
       showError('⚠️ El técnico solicita ajustar la tarifa. Revisa los detalles.');
       const solicitudId = (data && data.solicitudId) || JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}').id;
+      activarSolicitud(solicitudId); // la respuesta va sobre ese pedido
       if (solicitudId && typeof poblarRespTarifa === 'function') await poblarRespTarifa(solicitudId);
       go('cli-resp-tarifa');
       setTimeout(() => startTimer('tmr-resp', 10 * 60), 300);
     });
 
     // Trabajo terminado → pedir confirmación
-    socket.on('notif:confirmar_trabajo', () => {
+    socket.on('notif:confirmar_trabajo', (data) => {
       showSuccess('✅ El técnico terminó. ¡Confirma el trabajo!');
+      activarSolicitud(data?.solicitudId);
       // Navegar a pantalla de calificación del cliente
       setTimeout(() => go('cli-rating'), 800);
     });
@@ -6396,12 +6425,16 @@ function conectarSocket() {
 
     // Cliente confirmó el trabajo → recién ahora la solicitud está COMPLETADO
     // y el backend permite calificar (POST /ratings exige ese estado).
-    socket.on('notif:trabajo_completado', (data) => {
+    socket.on('notif:trabajo_completado', async (data) => {
       console.log('[FixYa] trabajo_completado', data);
       agregarNotif('tec', { icono: '🎉', color: 'var(--accent)', titulo: 'Trabajo confirmado', desc: 'El cliente confirmó. Puedes calificarlo.' });
-      showSuccess('🎉 El cliente confirmó el trabajo. ¡Califícalo!');
-      if (typeof poblarTecRating === 'function') poblarTecRating();
-      go('tec-rating');
+      if (!data?.solicitudId) return;
+      encolarCalificacion(data.solicitudId);
+      await cargarMisTrabajos();
+      // En medio de otro trabajo no se le saca de ahí: califica cuando termine
+      showSuccess((await calificarPendiente())
+        ? '🎉 El cliente confirmó el trabajo. ¡Califícalo!'
+        : '🎉 Un cliente confirmó su trabajo. Lo calificas al terminar el actual.');
     });
 
     // El cliente canceló el trabajo (antes la app del técnico no se enteraba y
@@ -6411,6 +6444,7 @@ function conectarSocket() {
       showError('✖️ ' + ((data && data.cuerpo) || 'El cliente canceló el trabajo.'));
       const id = data && data.solicitudId;
       if (id && getSolicitudActiva().id === id) {
+        detenerGPSTecnico();
         localStorage.removeItem('fx_solicitud_activa');
         const FLUJO = ['s-tec-en-camino','s-tec-mat-verificar','s-tec-faltante','s-tec-en-trabajo','s-tec-cierre','s-tec-mod-tarifa'];
         if (FLUJO.includes(document.querySelector('.screen.active')?.id || '')) go('tec-home');
@@ -6977,6 +7011,7 @@ function iniciarWatchGPS() {
     return;
   }
 
+  detenerGPSTecnico(); // al volver desde "Mis trabajos" no dejar dos seguimientos a la vez
   GPS.watchId = navigator.geolocation.watchPosition(
     (pos) => {
       const lat = pos.coords.latitude;
@@ -7225,7 +7260,9 @@ window.go = function(id) {
   if (id === 'cli-reporte-faltante') {
     setTimeout(() => { if (typeof renderMaterialesFaltante === 'function') renderMaterialesFaltante(); }, 50);
   }
+  if (id === 'cli-rating') prepararCliRating();
   if (id === 'tec-cierre') {
+    prepararTecCierre();
     setTimeout(() => {
       const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
       const fmt = (n) => n ? '$' + Math.round(n).toLocaleString('es-CL') : '—';
@@ -7242,7 +7279,8 @@ window.go = function(id) {
   }
   // Técnico sale de "en camino" → detener GPS
   const screenActual = document.querySelector('.screen.active');
-  if (screenActual && screenActual.id === 's-tec-en-camino' && id !== 'tec-en-camino') {
+  // (abrir el chat no lo detiene: el cliente sigue viendo dónde viene)
+  if (screenActual && screenActual.id === 's-tec-en-camino' && id !== 'tec-en-camino' && id !== 'chat-trabajo') {
     detenerGPSTecnico();
   }
   // Cliente en "en camino" o "verificar materiales" → iniciar mapa de tracking
@@ -7512,13 +7550,15 @@ function poblarTecAlerta(data) {
 
 async function tecAceptarYPartir() {
   const btn = document.querySelector('#s-tec-alerta .btn-g');
+  // El botón es el mismo para todos los trabajos: dejarlo siempre listo para el siguiente
+  const restaurar = () => { if (btn) { btn.disabled = false; btn.textContent = '✓ Aceptar →'; } };
   if (btn) { btn.disabled = true; btn.textContent = 'Confirmando...'; }
 
   // El trabajo que está mirando en la alerta (no el que está ejecutando)
   const sol = getTecViendo();
   if (!sol.id) {
     showError('No se encontró el trabajo');
-    if (btn) { btn.disabled = false; btn.textContent = '✓ Aceptar →'; }
+    restaurar();
     go('tec-home'); return;
   }
 
@@ -7528,20 +7568,17 @@ async function tecAceptarYPartir() {
       method: 'POST',
       body: JSON.stringify({ solicitudId: sol.id, mensaje: 'Disponible', tiempoEta: 15 }),
     });
-    stopTimer('tmr-tec', 'Postulado ✓');
-    showSuccess('Postulacion enviada. Esperando que el cliente te elija...');
-    // No navegar aún — esperar evento notif:tecnico_elegido
-    if (btn) btn.textContent = 'Esperando cliente...';
   } catch (err) {
-    if (err.message && err.message.includes('ya')) {
-      stopTimer('tmr-tec', 'Postulado ✓');
-      showSuccess('Ya estas postulado. Esperando al cliente...');
-      if (btn) btn.textContent = 'Esperando cliente...';
-    } else {
-      showError(err.message || 'Error al postularse');
-      if (btn) { btn.disabled = false; btn.textContent = '✓ Aceptar →'; }
-    }
+    restaurar();
+    showError(err.message || 'Error al postularse');
+    return;
   }
+  restaurar();
+  stopTimer('tmr-tec', 'Postulado ✓');
+  quitarTrabajoDisponible(sol.id);
+  showSuccess('Postulacion enviada. Esperando que el cliente te elija...');
+  // Puede postular a varios: vuelve al inicio, donde siguen los demás
+  go('tec-home');
 }
 
 // ════════════════════════════════════════════════════════════
@@ -7673,13 +7710,9 @@ async function tecTermino() {
     return;
   }
 
-  // Las fotos de cierre reales se suben después, en tec-cierre (cerrarTrabajo).
-  // Antes aquí se mandaban FotosCapturadas.solicitud, que son fotos del cliente.
-  const res = await cambiarEstado('trabajo-terminado', 'PATCH');
+  // El trabajo se da por terminado recién al enviar la foto en tec-cierre
+  // (cerrarTrabajo): sin ella no quedaría evidencia ante un reclamo.
   if (btn) { btn.disabled = false; btn.textContent = 'Terminé el trabajo →'; }
-  if (!res) return;
-
-  showSuccess('✅ Notificamos al cliente para que confirme el trabajo');
   go('tec-cierre');
 }
 
@@ -7701,7 +7734,7 @@ async function cancelarTrabajo(idTrabajo) {
     return;
   }
   showSuccess('Trabajo cancelado. El cliente fue notificado.');
-  if (getSolicitudActiva().id === id) localStorage.removeItem('fx_solicitud_activa');
+  if (getSolicitudActiva().id === id) { detenerGPSTecnico(); localStorage.removeItem('fx_solicitud_activa'); }
   cargarMisTrabajos();
   go('tec-home');
 }
@@ -7810,9 +7843,10 @@ async function enviarDisputa() {
 // ════════════════════════════════════════════════════════════
 let _disputaTecFotoUrl = null;
 
+// Aparte del trabajo activo: responder un reclamo no debe pisar el que está en curso
+let _disputaTecId = null;
 async function irAResponderDisputa(id) {
-  const sol = getSolicitudActiva();
-  localStorage.setItem('fx_solicitud_activa', JSON.stringify({ ...sol, id }));
+  _disputaTecId = id;
   go('tec-disputa-responder');
   await cargarDisputaTec(id);
 }
@@ -7870,10 +7904,13 @@ async function enviarRespuestaDisputa() {
   const btn = document.getElementById('btn-enviar-respuesta-disputa');
   if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
 
-  const res = await cambiarEstado('disputar/responder', 'POST', {
-    respuesta,
-    fotos: _disputaTecFotoUrl ? [_disputaTecFotoUrl] : [],
-  });
+  let res = null;
+  try {
+    res = await apiFetch('/solicitudes/' + _disputaTecId + '/disputar/responder', {
+      method: 'POST',
+      body: JSON.stringify({ respuesta, fotos: _disputaTecFotoUrl ? [_disputaTecFotoUrl] : [] }),
+    });
+  } catch (err) { showError(err.message || 'Error al actualizar el estado'); }
 
   if (btn) { btn.disabled = false; btn.textContent = 'Enviar mi versión →'; }
 
@@ -8085,6 +8122,28 @@ function poblarTecEnCamino() {
 // ── Fotos del cierre ──────────────────────────────────────────
 let _fotoTerminadoFile = null;
 let _fotoBoleta2File = null;
+let _cierreDe = null; // trabajo al que pertenece lo que hay en la pantalla de cierre
+
+// La pantalla es la misma para todos los trabajos: sin esto quedaban las fotos
+// y el botón "Enviando..." del anterior
+function limpiarTecCierre() {
+  _fotoTerminadoFile = null; _fotoBoleta2File = null; _cierreDe = null;
+  const el = (id) => document.getElementById(id);
+  const btn = el('btn-cerrar-trabajo');
+  if (btn) { btn.disabled = true; btn.style.opacity = '.4'; btn.textContent = 'Enviar y cerrar trabajo →'; }
+  const textos = { 'ico-foto-terminado': '📸', 'lbl-foto-terminado': 'GPS + timestamp', 'ico-foto-boleta': '🧾', 'lbl-foto-boleta': 'Reembolso hoy' };
+  Object.entries(textos).forEach(([id, t]) => { if (el(id)) el(id).textContent = t; });
+  if (el('cierre-fotos-preview')) el('cierre-fotos-preview').style.display = 'none';
+  ['cierre-img-terminado', 'cierre-img-boleta'].forEach(id => {
+    if (el(id)) { el(id).src = ''; el(id).style.display = 'none'; }
+  });
+}
+
+// Al entrar: limpiar solo si es otro trabajo (volver atrás no borra la foto tomada)
+function prepararTecCierre() {
+  const id = getSolicitudActiva().id;
+  if (_cierreDe !== id) { limpiarTecCierre(); _cierreDe = id; }
+}
 
 function tecAbrirFotoTerminado() {
   abrirCamara('inp-terminado-tec', (file) => {
@@ -8118,41 +8177,27 @@ async function cerrarTrabajo() {
   const btn = document.getElementById('btn-cerrar-trabajo');
   if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
 
-  const sol = getSolicitudActiva ? getSolicitudActiva() : JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
-  const fmt = (n) => n ? '$' + Math.round(n).toLocaleString('es-CL') : '—';
-
-  try {
-    let urlTerminado = null, urlBoleta = null;
-    if (_fotoTerminadoFile) try { urlTerminado = await subirFoto(_fotoTerminadoFile, 'cierre'); } catch {}
-    if (_fotoBoleta2File) try { urlBoleta = await subirFoto(_fotoBoleta2File, 'boleta'); } catch {}
-
-    // El estado ya se transicionó a ESPERANDO_CONF en tecTermino() — aquí solo
-    // se suben las fotos finales, no hay una segunda transición de estado.
-    const fotosCierre = [urlTerminado, urlBoleta].filter(Boolean);
-    if (fotosCierre.length) {
-      await cambiarEstado('fotos-cierre', 'PATCH', { fotosCierre }).catch(() => null);
-    }
-
-    _fotoTerminadoFile = null; _fotoBoleta2File = null;
-
-    // Poblar montos en pantalla de cierre con datos reales — el
-    // técnico solo ve lo que a él le corresponde, no el total del cliente.
-    const mo = montoNetoTecnico(sol.total || 0);
-    const mat = sol.matEstimado || 0;
-    const el = (id) => document.getElementById(id);
-    if (el('cierre-mo')) el('cierre-mo').textContent = fmt(mo);
-    if (el('cierre-monto-mat')) el('cierre-monto-mat').textContent = mat > 0 ? fmt(mat) : 'Según boleta';
-    if (el('cierre-total')) el('cierre-total').textContent = fmt(mo);
-
-    // La calificación al cliente se pide recién cuando el cliente confirme
-    // (ver socket.on('notif:trabajo_completado')) — antes de eso el backend
-    // rechaza POST /ratings porque la solicitud aún no está COMPLETADO.
-    showSuccess('✅ Trabajo cerrado. Avisamos al cliente para que confirme — te avisamos cuando lo haga para que lo puedas calificar.');
-    go('tec-home');
-  } catch (err) {
-    showError(err.message || 'Error al cerrar trabajo');
-    if (btn) { btn.disabled = false; btn.textContent = 'Enviar y cerrar trabajo →'; }
+  const restaurar = () => { if (btn) { btn.disabled = false; btn.textContent = 'Enviar y cerrar trabajo →'; } };
+  // Primero las fotos (con un reintento): sin ellas el trabajo no se da por terminado
+  const subir = (file, tipo) => subirFoto(file, tipo).catch(() => subirFoto(file, tipo)).catch(() => null);
+  const urlTerminado = _fotoTerminadoFile ? await subir(_fotoTerminadoFile, 'cierre') : null;
+  const urlBoleta = _fotoBoleta2File ? await subir(_fotoBoleta2File, 'boleta') : null;
+  if (!urlTerminado || (_fotoBoleta2File && !urlBoleta)) {
+    showError('No se pudo subir la foto. Revisa tu conexión e inténtalo de nuevo.');
+    restaurar();
+    return;
   }
+
+  // Recién aquí pasa a "esperando confirmación" y se avisa al cliente
+  const res = await cambiarEstado('trabajo-terminado', 'PATCH', { fotosCierre: [urlTerminado, urlBoleta].filter(Boolean) });
+  if (!res) { restaurar(); return; } // cambiarEstado ya mostró el error
+
+  limpiarTecCierre();
+  // La calificación al cliente se pide recién cuando el cliente confirme
+  // (ver socket.on('notif:trabajo_completado')) — antes de eso el backend
+  // rechaza POST /ratings porque la solicitud aún no está COMPLETADO.
+  showSuccess('✅ Trabajo cerrado. Avisamos al cliente para que confirme — te avisamos cuando lo haga para que lo puedas calificar.');
+  go('tec-home');
 }
 
 // Reusar tecAbrirFotoBoleta para el cierre - también actualiza cierre-img-boleta
@@ -8179,30 +8224,73 @@ window.tecAbrirFotaBoleta_cierre = function() {
 // ════════════════════════════════════════════════════════════
 // TÉCNICO — Calificación final y cerrar trabajo
 // ════════════════════════════════════════════════════════════
-function poblarTecRating() {
-  const sol = getSolicitudActiva ? getSolicitudActiva() : JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+// El técnico puede tener varios trabajos: la calificación apunta al que el
+// cliente confirmó, que puede no ser el que está ejecutando.
+let _tecCalificando = null;
+const PANTALLAS_TRABAJO_TEC = ['s-tec-en-camino','s-tec-mat-verificar','s-tec-faltante','s-tec-en-trabajo','s-tec-cierre','s-tec-rating','s-tec-mod-tarifa','s-chat-trabajo'];
+
+function _colaPorCalificar() {
+  try { return JSON.parse(localStorage.getItem('fx_tec_por_calificar') || '[]'); }
+  catch { return []; }
+}
+function encolarCalificacion(id) {
+  const cola = _colaPorCalificar();
+  if (!cola.includes(id)) localStorage.setItem('fx_tec_por_calificar', JSON.stringify([...cola, id].slice(-20)));
+}
+function tecOcupado() {
+  const pantalla = document.querySelector('.screen.active')?.id || '';
+  return PANTALLAS_TRABAJO_TEC.includes(pantalla) || _misTrabajos.some(t => ESTADOS_EN_CURSO_TEC.includes(t.estado));
+}
+// Muestra la calificación pendiente más antigua, solo si no está en otro trabajo
+async function calificarPendiente() {
+  if (Session.rol() !== 'tecnico' || tecOcupado()) return false;
+  const cola = _colaPorCalificar();
+  const id = cola.shift();
+  if (!id) return false;
+  localStorage.setItem('fx_tec_por_calificar', JSON.stringify(cola));
+  _tecCalificando = id;
+  go('tec-rating'); // primero: así otro aviso simultáneo ya lo ve ocupado
+  poblarTecRating(id);
+  return true;
+}
+
+async function poblarTecRating(id) {
   const monto = document.getElementById('tec-rating-monto');
-  if (monto) {
-    monto.textContent = sol.total ? '$' + Math.round(montoNetoTecnico(sol.total)).toLocaleString('es-CL') + ' en camino a tu cuenta' : 'Tu pago está en camino';
-  }
+  if (monto) monto.textContent = 'Tu pago está en camino';
   document.querySelectorAll('#stars-tec .star').forEach(s => s.textContent = '☆');
+  const comentario = document.querySelector('#s-tec-rating textarea');
+  if (comentario) comentario.value = '';
+
+  let s = null;
+  try { s = (await apiFetch('/solicitudes/' + id))?.solicitud; } catch {}
+  // Un adicional aceptado que no se pagó no está en camino
+  const total = s ? ((adicionalSinPagar(s) ? 0 : s.totalFinal) || s.totalEstimado) : 0;
+  if (monto && total && _tecCalificando === id) {
+    monto.textContent = '$' + Math.round(montoNetoTecnico(total)).toLocaleString('es-CL') + ' en camino a tu cuenta';
+  }
+}
+
+// Solo suelta el trabajo activo si es el que se acaba de calificar
+function _terminarCalificacionTec() {
+  if (getSolicitudActiva().id === _tecCalificando) localStorage.removeItem('fx_solicitud_activa');
+  _tecCalificando = null;
 }
 
 async function enviarCalificacion() {
   const estrellas = document.querySelectorAll('#stars-tec .star');
   let rating = 0;
   estrellas.forEach((s, i) => { if (s.textContent === '⭐') rating = i + 1; });
-  const sol = getSolicitudActiva ? getSolicitudActiva() : JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
-  if (sol.id && rating > 0) {
-    await apiFetch('/ratings', { method: 'POST', body: JSON.stringify({ solicitudId: sol.id, estrellas: rating }) }).catch(() => {});
+  if (_tecCalificando && rating > 0) {
+    const comentario = document.querySelector('#s-tec-rating textarea')?.value || '';
+    await apiFetch('/ratings', { method: 'POST', body: JSON.stringify({ solicitudId: _tecCalificando, estrellas: rating, comentario }) }).catch(() => {});
   }
-  localStorage.removeItem('fx_solicitud_activa');
+  _terminarCalificacionTec();
   showSuccess('Trabajo completado. ¡Buen trabajo!');
   go('tec-home');
 }
 
 function omitirCalificacionTec() {
-  localStorage.removeItem('fx_solicitud_activa');
+  _terminarCalificacionTec();
   go('tec-home');
 }
 
@@ -8250,24 +8338,59 @@ function rateCli(n) {
   });
 }
 
+// El pedido que está en la pantalla de calificación (puede haber varios abiertos)
+let _cliCalificandoId = null;
+function prepararCliRating() {
+  _cliCalificandoId = getSolicitudActiva().id || null;
+  _cliRating = 0; // las estrellas del pedido anterior no deben enviarse solas
+  document.querySelectorAll('#stars-cli .star').forEach(s => s.textContent = '☆');
+  const comentario = document.getElementById('cli-rating-comment');
+  if (comentario) comentario.value = '';
+}
+
+// Confirma ese pedido. false = no se pudo: se queda en la pantalla para reintentar
+async function confirmarPedidoCliente(id) {
+  if (!id) { showError('No encontramos el pedido. Ábrelo desde "Mis reparaciones".'); return false; }
+  try {
+    await apiFetch('/solicitudes/' + id + '/confirmar', { method: 'PATCH' });
+  } catch (err) {
+    // Ya confirmado (en otro teléfono o por plazo): se puede calificar igual
+    let estado = null;
+    try { estado = (await apiFetch('/solicitudes/' + id))?.solicitud?.estado; } catch {}
+    if (estado !== 'COMPLETADO') { showError(err.message || 'No se pudo confirmar. Intenta de nuevo.'); return false; }
+  }
+  return true;
+}
+
+async function terminarConfirmacionCliente(id, mensaje) {
+  if (getSolicitudActiva().id === id) localStorage.removeItem('fx_solicitud_activa');
+  let sol = null;
+  try { sol = (await apiFetch('/solicitudes/' + id))?.solicitud; } catch {}
+  // Con el adicional sin pagar, dejarlo donde está el botón para pagarlo
+  if (sol && adicionalPorCobrar(sol)) {
+    showError('Trabajo confirmado. Te falta pagar el adicional.');
+    go('cli-historial');
+  } else {
+    showSuccess(mensaje);
+    go('cli-home');
+  }
+}
+
 async function enviarCalificacionCliente() {
-  const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+  const id = _cliCalificandoId;
   const comment = document.getElementById('cli-rating-comment')?.value || '';
   // Confirmar el trabajo primero: calificar exige que esté COMPLETADO
-  await cambiarEstado('confirmar', 'PATCH').catch(() => null);
-  if (sol.id && _cliRating > 0) {
-    await apiFetch('/ratings', { method: 'POST', body: JSON.stringify({ solicitudId: sol.id, estrellas: _cliRating, comentario: comment }) }).catch(() => {});
+  if (!(await confirmarPedidoCliente(id))) return;
+  if (_cliRating > 0) {
+    await apiFetch('/ratings', { method: 'POST', body: JSON.stringify({ solicitudId: id, estrellas: _cliRating, comentario: comment }) }).catch(() => {});
   }
-  localStorage.removeItem('fx_solicitud_activa');
-  showSuccess('✅ Trabajo confirmado. ¡Gracias por tu calificación!');
-  go('cli-home');
+  await terminarConfirmacionCliente(id, '✅ Trabajo confirmado. ¡Gracias por tu calificación!');
 }
 
 async function omitirCalificacionCliente() {
-  await cambiarEstado('confirmar', 'PATCH').catch(() => null);
-  localStorage.removeItem('fx_solicitud_activa');
-  showSuccess('✅ Trabajo confirmado.');
-  go('cli-home');
+  const id = _cliCalificandoId;
+  if (!(await confirmarPedidoCliente(id))) return;
+  await terminarConfirmacionCliente(id, '✅ Trabajo confirmado.');
 }
 
 // ── Chat cliente-técnico ──────────────────────────────────────

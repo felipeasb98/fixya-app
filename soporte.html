@@ -864,7 +864,7 @@ async function verSolicitud(id) {
       <div class="kv-row"><span class="k">Total estimado</span><span>${fmtMonto(s.totalEstimado)}</span></div>
       <div class="kv-row"><span class="k">Total final</span><span>${s.totalFinal != null ? fmtMonto(s.totalFinal) : '—'}</span></div>
       <div class="kv-row"><span class="k">Postulantes</span><span>${(s.postulaciones || []).length}</span></div>
-      <div class="kv-row"><span class="k">Pagos</span><span>${(s.pagos || []).map(p => `${esc(p.tipo)}: ${fmtMonto(p.monto)} (${esc(p.estado)})`).join(', ') || '—'}</span></div>
+      <div class="kv-row"><span class="k">Pagos</span><span>${(s.pagos || []).filter(p => !(p.tipo === 'vencido' && p.estado === 'PENDIENTE')).map(p => `${esc(p.tipo)}: ${fmtMonto(p.monto)} (${esc(p.estado)})`).join(', ') || '—'}</span></div>
       <div class="kv-row"><span class="k">Rating cliente→técnico</span><span>${s.rating?.estrellasCliente ?? '—'}</span></div>
       <div class="kv-row"><span class="k">Rating técnico→cliente</span><span>${s.rating?.estrellasTecnico ?? '—'}</span></div>
       <div class="kv-row"><span class="k">Fotos del problema</span><span>${galeriaFotos(s.fotosProblema)}</span></div>

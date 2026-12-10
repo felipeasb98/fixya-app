@@ -4701,7 +4701,13 @@ async function cargarTecnicosDisponibles(solicitudId) {
       _tecListaDe = null; // ya no queda nadie: volver a "Notificando técnicos"
       prepararListaTecnicos(solicitudId);
     }
-    // Socket.io notificará cuando lleguen postulaciones
+    // Socket.io notificará cuando lleguen postulaciones. Cuando venza la oferta
+    // más próxima (pasa su hora de llegada), se vuelve a pedir la lista
+    clearTimeout(window._tVenceOferta);
+    const proxima = Math.min(...(data.postulaciones || []).map(p => p.llegadaAt ? Date.parse(p.llegadaAt) : Infinity));
+    if (proxima > Date.now() && proxima < Infinity) {
+      window._tVenceOferta = setTimeout(() => cargarTecnicosDisponibles(solicitudId), proxima - Date.now() + 1500);
+    }
   } catch {
     // Sin postulantes aún, se muestra la UI estática mientras llegan
   }
@@ -4797,6 +4803,7 @@ function mostrarModalConfirmarTecnico({ tecnicoId, nombre, rating, total, solici
     '<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;"><span style="color:var(--muted);">Estado del pago</span><span style="color:var(--accent);font-weight:600;">🔒 En escrow</span></div></div>' +
     '<div style="padding:9px 12px;background:rgba(0,229,160,.06);border:.5px solid rgba(0,229,160,.2);border-radius:10px;font-size:12px;color:var(--muted);margin-bottom:16px;line-height:1.5;">' +
     '🔒 <strong style="color:var(--text);">Pago protegido.</strong> El técnico recibe el dinero 48 horas después de terminar el trabajo, salvo que reportes un problema.</div>' +
+    '<div style="font-size:11px;color:var(--muted);text-align:center;margin-bottom:10px;">⏳ Tienes 15 minutos para pagar; si no, el técnico queda libre.</div>' +
     '<button id="btn-confirmar-pagar" style="width:100%;padding:14px;border-radius:12px;background:var(--accent2);color:#1A0F00;font-family:\'Syne\',sans-serif;font-size:15px;font-weight:700;border:none;cursor:pointer;margin-bottom:8px;">💳 Confirmar y pagar ' + fmt(total) + ' →</button>' +
     '<button onclick="document.getElementById(\'modal-confirmar-tec\').remove()" style="width:100%;padding:12px;border-radius:12px;background:rgba(255,255,255,.07);border:.5px solid rgba(255,255,255,.1);color:var(--muted);font-size:13px;cursor:pointer;">Cancelar</button>' +
     '</div>';
@@ -4835,7 +4842,9 @@ function mostrarModalConfirmarTecnico({ tecnicoId, nombre, rating, total, solici
         go('cli-en-camino');
       } else {
         showError(err.message || 'Error al confirmar');
-        btn.disabled = false; btn.textContent = '💳 Confirmar y pagar ' + fmt(total) + ' →';
+        // La oferta pudo vencer o el técnico tomar otro trabajo: lista al día
+        overlay.remove();
+        cargarTecnicosDisponibles(solicitudId);
       }
     }
   };
@@ -4851,6 +4860,12 @@ function actualizarPantallaEnCamino() {
     const data = r?.solicitud;
     const actual = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
     if (!data || actual.id !== data.id) return;
+    // Venció el plazo para pagar con la app cerrada: no hay técnico que seguir
+    if (data.estado === 'PENDIENTE' || data.estado === 'CON_POSTULANTES') {
+      soltarTecnico(data.estado);
+      if (document.querySelector('#s-cli-en-camino.active')) volverAElegirTecnico();
+      return;
+    }
     // Al abrir desde el historial solo se conoce el número: el resto sale de aquí
     const nueva = {
       ...actual,
@@ -4864,6 +4879,7 @@ function actualizarPantallaEnCamino() {
       fechaAgendada: actual.fechaAgendada || (data.fechaAgendada ? formatFechaCompleta(new Date(data.fechaAgendada)) : null),
       bloqueAgendado: actual.bloqueAgendado || data.bloqueHorario || null,
       sinPagar: faltaPago(data),
+      pagarAntesDe: data.pagarAntesDe || null,
       noLlegoDesde: data.noLlegoDesde || null,
       llegadaAt: data.llegadaComprometidaAt || null,
       latCliente: data.latitud ?? actual.latCliente,
@@ -4872,6 +4888,19 @@ function actualizarPantallaEnCamino() {
     localStorage.setItem('fx_solicitud_activa', JSON.stringify(nueva));
     pintarEnCamino(nueva);
   }).catch(() => {});
+}
+
+// El pedido se quedó sin técnico (venció el plazo para pagar): se olvidan sus datos
+function soltarTecnico(estado) {
+  const sol = getSolicitudActiva();
+  ['tecnicoId', 'tecnicoNombre', 'sinPagar', 'pagarAntesDe', 'llegadaAt', 'noLlegoDesde', 'pagoId'].forEach(k => delete sol[k]);
+  sol.estado = estado || 'CON_POSTULANTES';
+  localStorage.setItem('fx_solicitud_activa', JSON.stringify(sol));
+}
+
+function volverAElegirTecnico() {
+  go('cli-tecnicos');
+  cargarTecnicosDisponibles(getSolicitudActiva().id);
 }
 
 // Técnico elegido y todavía sin pago retenido (el pago falló o se abandonó)
@@ -4946,7 +4975,7 @@ function pintarEnCamino(sol) {
   // La distancia en vivo del GPS ("~5 min") no se pisa
   if (eta && !(salio && eta.textContent.includes('~'))) {
     eta.textContent = salio ? 'Llegará en unos minutos'
-      : sinPagar ? 'Falta tu pago para que pueda salir'
+      : sinPagar ? (sol.pagarAntesDe ? 'Paga antes de las ' + horaCorta(sol.pagarAntesDe) + ' o el técnico queda libre' : 'Falta tu pago para que pueda salir')
       : sol.agendado && sol.fechaAgendada ? '📅 ' + sol.fechaAgendada + (sol.bloqueAgendado ? ' · ' + sol.bloqueAgendado : '')
       : 'Te avisaremos cuando salga hacia tu domicilio';
   }
@@ -4996,16 +5025,19 @@ async function actualizarCardSolActiva() {
       container.style.display = 'none';
       return;
     }
+    // Buscando o eligiendo: no hay técnico (pudo vencer el plazo para pagar)
+    const sinTecnico = data.estado === 'PENDIENTE' || data.estado === 'CON_POSTULANTES';
     localStorage.setItem('fx_solicitud_activa', JSON.stringify({
       ...sol,
       codigo: data.codigo || sol.codigo,
       trabajo: data.trabajo || sol.trabajo,
       estado: data.estado,
       total: sol.total || data.totalEstimado || 0,          // preservar total original
-      tecnicoId: data.tecnicoId || sol.tecnicoId,
-      tecnicoNombre: data.tecnico?.nombre || sol.tecnicoNombre,
+      tecnicoId: sinTecnico ? null : data.tecnicoId || sol.tecnicoId,
+      tecnicoNombre: sinTecnico ? null : data.tecnico?.nombre || sol.tecnicoNombre,
       materialesConfirmados: !!data.materialesConfirmados,
       sinPagar: faltaPago(data),
+      pagarAntesDe: data.pagarAntesDe || null,
       // Con la app cerrada no llega el aviso: se recupera aquí
       tarifaPorResponder: data.estado === 'EN_TRABAJO' && data.modTarifaEstado === 'pendiente',
       adicionalPorPagar: adicionalSinPagar(data),
@@ -5021,7 +5053,7 @@ async function actualizarCardSolActiva() {
     if (el('cli-home-sol-estado')) { el('cli-home-sol-estado').textContent = '🔵 Verificando'; el('cli-home-sol-estado').className = 'tag tb'; }
   } else if ((s.tecnicoId || s.tecnicoNombre) && s.sinPagar && s.estado === 'CONFIRMADO') {
     if (el('cli-home-sol-tecnico')) el('cli-home-sol-tecnico').textContent = (s.tecnicoNombre || 'Técnico') + ' · Falta pagar';
-    if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '💳 Falta tu pago: toca para pagar';
+    if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '💳 Falta tu pago: toca para pagar' + (s.pagarAntesDe ? ' antes de las ' + horaCorta(s.pagarAntesDe) : '');
   } else if ((s.tecnicoId || s.tecnicoNombre) && s.agendado && s.estado === 'CONFIRMADO') {
     // Agendado y aún no sale: mostrar la fecha en vez de "en camino"
     if (el('cli-home-sol-tecnico')) el('cli-home-sol-tecnico').textContent = (s.tecnicoNombre || 'Técnico') + ' · Agendado';
@@ -5339,7 +5371,7 @@ function renderizarMisTrabajos() {
       estadoTxt = t.estado === 'EN_CAMINO' ? '🚗 En camino' : '🔧 En trabajo';
       boton = '<button class="btn btn-g btn-sm" onclick="abrirMiTrabajo(\'' + t.id + '\')">Continuar →</button>';
     } else if (!t.pagado) {
-      estadoTxt = '⏳ Esperando pago del cliente';
+      estadoTxt = '⏳ Esperando pago del cliente' + (t.pagarAntesDe ? ' (hasta las ' + horaCorta(t.pagarAntesDe) + ')' : '');
     } else if (enCurso) {
       estadoTxt = '💰 Pagado · disponible al terminar el trabajo en curso';
     } else {
@@ -6215,6 +6247,18 @@ function conectarSocketCliente() {
       if (typeof revisarSoporteSinLeer === 'function') revisarSoporteSinLeer();
     });
 
+    // No se pagó a tiempo: el técnico quedó libre y hay que elegir de nuevo
+    socket.on('notif:plazo_pago_vencido', (data) => {
+      showError(data?.cuerpo || 'Se venció el plazo para pagar. Elige de nuevo un técnico.');
+      agregarNotif('cli', { icono: '⏳', color: 'var(--accent2)', titulo: 'Se venció el plazo para pagar', desc: 'Elige de nuevo un técnico' });
+      if (getSolicitudActiva().id === data?.solicitudId) {
+        document.getElementById('pago-modal')?.remove();
+        soltarTecnico();
+        if (document.querySelector('#s-cli-en-camino.active, #s-cli-tecnicos.active')) volverAElegirTecnico();
+      }
+      if (typeof actualizarCardSolActiva === 'function') actualizarCardSolActiva();
+    });
+
     // Técnico en camino → navegar al cliente a pantalla de seguimiento
     socket.on('notif:tecnico_en_camino', () => {
       showSuccess('🚗 Tu técnico está en camino');
@@ -6409,6 +6453,19 @@ function conectarSocket() {
       if (data && data.solicitudId) quitarTrabajoDisponible(data.solicitudId);
       cargarMisTrabajos();
       cargarTrabajosDisponibles(); // con un inmediato asignado quedan solo los agendados
+    });
+
+    // El cliente no pagó a tiempo: el trabajo deja de estar asignado
+    socket.on('notif:plazo_pago_vencido', (data) => {
+      agregarNotif('tec', { icono: '⏳', color: 'var(--accent2)', titulo: 'El cliente no pagó a tiempo', desc: 'Quedas libre' });
+      showError((data && data.cuerpo) || 'El cliente no pagó a tiempo: quedas libre.');
+      if (data?.solicitudId && getSolicitudActiva().id === data.solicitudId) {
+        detenerGPSTecnico();
+        localStorage.removeItem('fx_solicitud_activa');
+        if (document.querySelector('#s-tec-en-camino.active')) go('tec-home');
+      }
+      cargarMisTrabajos();
+      cargarTrabajosDisponibles(); // quedó libre: vuelven los inmediatos
     });
 
     socket.on('notif:pago_recibido', async (data) => {
@@ -9020,6 +9077,7 @@ function mostrarModalPago(data, alCancelar) {
         🔒 <strong style="color:var(--text);">Pago protegido en escrow.</strong> El técnico recibe el dinero 48 horas después de terminar el trabajo, salvo que reportes un problema.
       </div>
 
+      ${data.pagarAntesDe ? '<div style="font-size:11px;color:var(--accent2);text-align:center;margin-bottom:10px;">⏳ Paga antes de las ' + horaCorta(data.pagarAntesDe) + ' o el técnico queda libre</div>' : ''}
       <button data-pagar style="width:100%;padding:14px;border-radius:12px;background:var(--accent2);color:#1A0F00;font-family:'Syne',sans-serif;font-size:15px;font-weight:700;border:none;cursor:pointer;margin-bottom:8px;">
         Pagar $${Math.round(monto).toLocaleString('es-CL')} →
       </button>

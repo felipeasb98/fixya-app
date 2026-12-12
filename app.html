@@ -2298,7 +2298,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
         <span class="faq-arrow" style="color:var(--muted);transition:transform .2s;">›</span>
       </div>
       <div class="faq-body" style="display:none;padding:0 15px 13px;font-size:12px;color:var(--muted);line-height:1.65;">
-        Sí. Si aún no pagas, no se cobra nada. Ya pagado, se te devuelve todo mientras el técnico no salga (trabajos agendados: hasta 12 horas antes). Si va en camino tienes 5 minutos de gracia; después, y también si rechazas un ajuste de tarifa y el técnico se retira, se cobra un cargo de visita de $5.000 y se te devuelve el resto. Con el trabajo en curso no se cancela desde la app: escríbenos a soporte.
+        Sí. Si aún no pagas, no se cobra nada. Ya pagado, se te devuelve todo mientras el técnico no salga (trabajos agendados: hasta 12 horas antes). Si va en camino tienes 5 minutos de gracia; después, o si el técnico llega y no hay nadie que lo reciba, se cobra un cargo de visita de $5.000 más los gastos operativos del pedido y se te devuelve el resto. Si rechazas un ajuste de tarifa y el técnico se retira, el cargo de visita es de $5.000. Con el trabajo en curso no se cancela desde la app: escríbenos a soporte.
       </div>
     </div>
 
@@ -4897,6 +4897,7 @@ function actualizarPantallaEnCamino() {
       noLlegoDesde: data.noLlegoDesde || null,
       llegadaAt: data.llegadaComprometidaAt || null,
       ausenciaDesde: data.retiroPorAusenciaDesde || null,
+      cargoVisita: data.cargoVisitaCliente || null,
       latCliente: data.latitud ?? actual.latCliente,
       lngCliente: data.longitud ?? actual.lngCliente,
     };
@@ -5000,9 +5001,11 @@ function pintarEnCamino(sol) {
     poner('cli-ec-barra', '🚪 En tu puerta');
     poner('cli-ec-titulo', 'Tu técnico está en tu domicilio');
     poner('cli-ec-nombre', nombre + ' está en la puerta');
+    // El monto lo da el servidor: $5.000 más la comisión del pedido
+    const cargo = sol.cargoVisita ? ' $' + Number(sol.cargoVisita).toLocaleString('es-CL') : '';
     poner('cli-ec-eta', hasta > Date.now()
-      ? 'Recíbelo antes de las ' + horaCorta(hasta) + ' o puede retirarse (cargo de visita $5.000)'
-      : 'Ya puede retirarse y cobrar el cargo de visita de $5.000');
+      ? 'Recíbelo antes de las ' + horaCorta(hasta) + ' o puede retirarse (cargo de visita' + cargo + ')'
+      : 'Ya puede retirarse y se cobra el cargo de visita' + (cargo ? ' de' + cargo : ''));
   }
   poner('cli-ec-trabajo', sol.trabajo || '—');
   poner('cli-ec-mo', sol.total ? '$' + Number(sol.total).toLocaleString('es-CL') : '—');

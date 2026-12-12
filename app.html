@@ -4192,9 +4192,18 @@ function actualizarUIConPerfil() {
 // Los reemplazamos para que pidan credenciales antes de navegar
 
 function loginYNavegar(rolDestino) {
+  // No apilar formularios: con dos abiertos, getElementById('lm-email') lee el de abajo (vacío) y el
+  // botón dice "Completa todos los campos" aunque el de arriba esté lleno. Si ya hay uno del mismo
+  // rol se conserva lo escrito; si es de otro rol se reemplaza.
+  const previo = document.getElementById('login-modal-overlay');
+  if (previo) {
+    if (previo.dataset.rol === rolDestino) { document.getElementById('lm-email')?.focus(); return; }
+    previo.remove();
+  }
   // Crear modal de login inline
   const overlay = document.createElement('div');
   overlay.id = 'login-modal-overlay';
+  overlay.dataset.rol = rolDestino;
   overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:1000;display:flex;align-items:flex-end;justify-content:center;';
 
   overlay.innerHTML = `

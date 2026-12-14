@@ -122,7 +122,7 @@
     <div class="nav-item" data-tab="disputas" onclick="switchTab('disputas')">Disputas <span class="nav-badge hidden" id="badge-disputas"></span></div>
     <div class="nav-item" data-tab="mensajes" onclick="switchTab('mensajes')">Mensajes <span class="nav-badge hidden" id="badge-mensajes"></span></div>
     <div class="nav-item" data-tab="solicitudes" onclick="switchTab('solicitudes')">Solicitudes</div>
-    <div class="nav-item" data-tab="cancelaciones" onclick="switchTab('cancelaciones')">Cancelaciones</div>
+    <div class="nav-item" data-tab="cancelaciones" onclick="switchTab('cancelaciones')">Cancelaciones <span class="nav-badge hidden" id="badge-cancelaciones"></span></div>
     <div class="nav-item" data-tab="sec" onclick="switchTab('sec')">Certificaciones SEC <span class="nav-badge hidden" id="badge-sec"></span></div>
     <div class="nav-item" data-tab="tecnicos" onclick="switchTab('tecnicos')">Técnicos</div>
     <div class="nav-item" data-tab="usuarios" onclick="switchTab('usuarios')">Usuarios</div>
@@ -446,6 +446,7 @@ async function cargarDashboard() {
     actualizarBadgeDisputas(d.disputasPendientes);
     actualizarBadgeMensajes(d.mensajesPendientes);
     actualizarBadgeSec(d.secPendientes);
+    actualizarBadgeCancelaciones(d.revisionesPendientes);
   } catch (e) {
     el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
   }
@@ -897,6 +898,80 @@ function distanciaTexto(c) {
   const antes = Math.round((new Date(c.createdAt) - new Date(c.ubicacionAt)) / 60000);
   return d + (antes >= 1 ? `<br><span style="color:var(--muted);font-size:11px;">hace ${antes} min</span>` : '');
 }
+function actualizarBadgeCancelaciones(n) {
+  const badge = document.getElementById('badge-cancelaciones');
+  if (n > 0) { badge.textContent = n; badge.classList.remove('hidden'); }
+  else { badge.classList.add('hidden'); }
+}
+
+// ── Sanciones: la revisión la decide una persona (solo administradores) ──
+let _tecnicosSancion = {};
+function estadoSancionHtml(t) {
+  const pills = [];
+  if (t.revision) pills.push('<span class="pill pill-red">En revisión</span>');
+  if (t.suspendidoHasta) pills.push(`<span class="pill pill-yellow">Suspendido hasta ${fmtFecha(t.suspendidoHasta)}</span>`);
+  if (t.seguido) pills.push('<span class="pill pill-red">Cancela seguido</span>');
+  return pills.join(' ') || '<span style="color:var(--muted);">—</span>';
+}
+function accionesSancion(t) {
+  if (!Session.perfil().esAdmin) return '';
+  const boton = (texto, fn) => `<button class="btn-ghost" style="margin:2px 0;" onclick="${fn}('${esc(t.tecnicoId)}')">${texto}</button>`;
+  return (t.revision ? boton('Decidir', 'abrirRevision') : '') + (t.suspendidoHasta ? boton('Levantar suspensión', 'abrirLevantar') : '');
+}
+const TIPO_SANCION = { aviso: 'Aviso', suspension: 'Suspensión', revision: 'Revisión' };
+function historialSancion(t) {
+  return (t.historial || []).map(s => `<div style="font-size:12px;margin-bottom:4px;">${fmtFecha(s.createdAt)} · <b>${esc(TIPO_SANCION[s.tipo] || s.tipo)}</b> · ${esc(s.motivo)}${s.decision ? ' · ' + esc(s.decision) : ''}${s.decididoPor ? ' (' + esc(s.decididoPor) + ')' : ''}</div>`).join('') || '<div class="meta">Sin antecedentes.</div>';
+}
+const CAMPO_NOTA = '<textarea id="sn-nota" class="field-input" maxlength="300" rows="3" placeholder="Motivo (lo verá el técnico)" style="resize:vertical;"></textarea>';
+function abrirRevision(id) {
+  const t = _tecnicosSancion[id];
+  abrirModal(`
+    <h3>Revisar a ${esc(t.nombre || '—')} <button class="modal-close" onclick="cerrarModal()">✕</button></h3>
+    <div class="kv-row"><span class="k">En revisión por</span><span>${esc(t.revision.motivo)}</span></div>
+    <div class="kv-row"><span class="k">Fallas en 30 días</span><span>${t.fallas}</span></div>
+    <div class="meta" style="margin:12px 0 6px;font-weight:700;">Antecedentes</div>
+    <div style="max-height:150px;overflow-y:auto;margin-bottom:12px;">${historialSancion(t)}</div>
+    <select id="sn-decision" class="field-input">
+      <option value="">Elige una decisión…</option>
+      <option value="0">Sin sanción</option>
+      <option value="2">No puede postular por 2 días</option>
+      <option value="7">No puede postular por 7 días</option>
+      <option value="30">No puede postular por 30 días</option>
+    </select>
+    ${CAMPO_NOTA}
+    <button class="btn-accent-sm" onclick="guardarSancion('${esc(id)}', 'revision')">Guardar decisión</button>
+    <div id="sn-err" class="err-box"></div>
+  `);
+}
+function abrirLevantar(id) {
+  const t = _tecnicosSancion[id];
+  abrirModal(`
+    <h3>Levantar suspensión de ${esc(t.nombre || '—')} <button class="modal-close" onclick="cerrarModal()">✕</button></h3>
+    <div class="kv-row"><span class="k">Suspendido hasta</span><span>${fmtFecha(t.suspendidoHasta)}</span></div>
+    <div class="meta" style="margin:12px 0 6px;font-weight:700;">Antecedentes</div>
+    <div style="max-height:150px;overflow-y:auto;margin-bottom:12px;">${historialSancion(t)}</div>
+    ${CAMPO_NOTA}
+    <button class="btn-accent-sm" onclick="guardarSancion('${esc(id)}', 'levantar')">Levantar suspensión</button>
+    <div id="sn-err" class="err-box"></div>
+  `);
+}
+async function guardarSancion(id, desde) {
+  const err = document.getElementById('sn-err');
+  const nota = document.getElementById('sn-nota').value.trim();
+  const dias = desde === 'revision' ? document.getElementById('sn-decision').value : '';
+  if (desde === 'revision' && dias === '') { err.textContent = 'Elige una decisión'; return; }
+  if (nota.length < 5) { err.textContent = 'Escribe el motivo'; return; }
+  const cuerpo = desde === 'levantar' ? { accion: 'levantar', nota }
+    : dias === '0' ? { accion: 'sin_sancion', nota } : { accion: 'suspender', dias, nota };
+  try {
+    await apiFetch('/soporte/sanciones/' + id, { method: 'PATCH', body: JSON.stringify(cuerpo) });
+    cerrarModal();
+    cargarCancelaciones();
+  } catch (e) {
+    err.textContent = e.message;
+  }
+}
+
 async function cargarCancelaciones() {
   const el = document.getElementById('cancelaciones-list');
   el.innerHTML = '<div class="loading-msg">Cargando…</div>';
@@ -905,7 +980,7 @@ async function cargarCancelaciones() {
     if (!cancelaciones.length) { el.innerHTML = '<div class="empty-msg">Sin cancelaciones.</div>'; return; }
     const resumen = !tecnicos.length ? '<div class="empty-msg">Ningún técnico con fallas en los últimos 30 días.</div>' : `
       <div class="table-wrap"><table><thead><tr>
-        <th>Técnico</th><th>No pudo ir</th><th>No llegó</th><th>En la puerta</th><th>Tardías</th><th></th>
+        <th>Técnico</th><th>No pudo ir</th><th>No llegó</th><th>En la puerta</th><th>Fallas</th><th>Estado</th><th></th>
       </tr></thead><tbody>
         ${tecnicos.map(t => `
           <tr>
@@ -913,13 +988,17 @@ async function cargarCancelaciones() {
             <td>${t.noPudoIr}</td>
             <td>${t.noLlego}</td>
             <td>${t.enPuerta}</td>
-            <td>${t.tardias}</td>
-            <td>${t.seguido ? '<span class="pill pill-red">Cancela seguido</span> ' : ''}${t.enPuerta ? '<span class="pill pill-red">Revisar</span>' : ''}</td>
+            <td>${t.fallas}</td>
+            <td>${estadoSancionHtml(t)}</td>
+            <td>${accionesSancion(t)}</td>
           </tr>
         `).join('')}
       </tbody></table></div>`;
+    _tecnicosSancion = Object.fromEntries(tecnicos.map(t => [t.tecnicoId, t]));
+    actualizarBadgeCancelaciones(tecnicos.filter(t => t.revision).length);
     el.innerHTML = `
-      <div class="meta" style="margin-bottom:8px;font-weight:700;">Técnicos, últimos 30 días</div>
+      <div class="meta" style="margin-bottom:4px;font-weight:700;">Técnicos, últimos 30 días</div>
+      <div class="meta" style="margin-bottom:8px;">Falla: cancelación tardía o no llegar. 1ª: aviso. 2ª: 48 horas sin postular. 3ª: decide una persona.</div>
       ${resumen}
       <div class="meta" style="margin:18px 0 4px;font-weight:700;">Detalle</div>
       <div class="meta" style="margin-bottom:8px;">«En la puerta»: el técnico estaba a 300 m o menos del domicilio y el trabajo se cayó sin que nadie pagara. No prueba nada por sí solo.</div>

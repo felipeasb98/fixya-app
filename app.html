@@ -5311,7 +5311,7 @@ async function cargarSancion() {
     texto = 'Una persona de FixYa revisará las fallas de los últimos 30 días y te avisará.';
   } else if (s.fallas === 1) {
     titulo = '⚠️ Tienes 1 falla en los últimos 30 días';
-    texto = 'Con otra no podrás postular por 48 horas.';
+    texto = 'Con otra no podrás postular por 1 semana.';
   } else if (s.fallas > 1) {
     titulo = '⚠️ Tienes ' + s.fallas + ' fallas en los últimos 30 días';
     texto = 'Con otra, FixYa revisará tu cuenta.';

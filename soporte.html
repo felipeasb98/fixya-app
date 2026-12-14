@@ -998,7 +998,7 @@ async function cargarCancelaciones() {
     actualizarBadgeCancelaciones(tecnicos.filter(t => t.revision).length);
     el.innerHTML = `
       <div class="meta" style="margin-bottom:4px;font-weight:700;">Técnicos, últimos 30 días</div>
-      <div class="meta" style="margin-bottom:8px;">Falla: cancelación tardía o no llegar. 1ª: aviso. 2ª: 48 horas sin postular. 3ª: decide una persona.</div>
+      <div class="meta" style="margin-bottom:8px;">Falla: cancelación tardía o no llegar. 1ª: 48 horas sin postular. 2ª: 1 semana. 3ª: la evalúa soporte.</div>
       ${resumen}
       <div class="meta" style="margin:18px 0 4px;font-weight:700;">Detalle</div>
       <div class="meta" style="margin-bottom:8px;">«En la puerta»: el técnico estaba a 300 m o menos del domicilio y el trabajo se cayó sin que nadie pagara. No prueba nada por sí solo.</div>

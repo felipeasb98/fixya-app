@@ -3878,7 +3878,7 @@ const API = 'https://fixya-backend-production.up.railway.app/api';
 // Datos guardados en el teléfono que pertenecen a UNA persona. Si entra otra cuenta en el mismo
 // navegador no deben heredarse (antes un técnico nuevo veía las notificaciones, la solicitud
 // activa y las direcciones favoritas de quien había usado la app antes).
-const FX_DATOS_USUARIO = ['fx_notif_tec', 'fx_notif_cli', 'fx_solicitud_activa', 'fx_fotos_solicitud', 'fx_tec_viendo', 'fx_tec_rechazados', 'fx_tec_por_calificar', 'fx_dir_favoritas'];
+const FX_DATOS_USUARIO = ['fx_notif_tec', 'fx_notif_cli', 'fx_solicitud_activa', 'fx_fotos_solicitud', 'fx_tec_viendo', 'fx_tec_rechazados', 'fx_tec_por_calificar', 'fx_dir_favoritas', 'fx_sin_aviso_cobro'];
 
 const Session = {
   save(data) {
@@ -4798,10 +4798,25 @@ async function elegirTecnico(tecnicoId) {
 
   const fmt = (n) => '$' + Math.round(n).toLocaleString('es-CL');
   const llegada = tarjeta?.dataset?.llegada || '';
-  mostrarModalConfirmarTecnico({ tecnicoId, nombre, rating, total, solicitudId, fmt, llegada });
+  const datos = { tecnicoId, nombre, rating, total, solicitudId, fmt, llegada };
+
+  // Elegir es pagar. Con "No volver a mostrar" marcado se elige y se cobra de una vez
+  if (window._eligiendo || document.getElementById('modal-confirmar-tec')) return;
+  if (localStorage.getItem('fx_sin_aviso_cobro') === '1') return elegirYPagar(datos);
+
+  // Se consulta la tarjeta antes para decir en el aviso a qué se va a cobrar
+  window._eligiendo = true;
+  let guardada = null;
+  try { guardada = (await apiFetch('/pagos/tarjeta'))?.tarjeta || null; } catch {}
+  window._eligiendo = false;
+  mostrarModalConfirmarTecnico({ ...datos, guardada });
 }
 
-function mostrarModalConfirmarTecnico({ tecnicoId, nombre, rating, total, solicitudId, fmt, llegada }) {
+function mostrarModalConfirmarTecnico(datos) {
+  const { nombre, rating, total, fmt, llegada, guardada } = datos;
+  const aviso = guardada
+    ? 'Al elegir a este técnico se hará el cobro de ' + fmt(total) + ' a tu tarjeta ' + nombreTarjeta(guardada) + '.'
+    : 'Al elegir a este técnico pasarás a pagar ' + fmt(total) + '.';
   const overlay = document.createElement('div');
   overlay.id = 'modal-confirmar-tec';
   overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:2000;display:flex;align-items:flex-end;justify-content:center;';
@@ -4820,51 +4835,89 @@ function mostrarModalConfirmarTecnico({ tecnicoId, nombre, rating, total, solici
     '<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;"><span style="color:var(--muted);">Estado del pago</span><span style="color:var(--accent);font-weight:600;">🔒 En escrow</span></div></div>' +
     '<div style="padding:9px 12px;background:rgba(0,229,160,.06);border:.5px solid rgba(0,229,160,.2);border-radius:10px;font-size:12px;color:var(--muted);margin-bottom:16px;line-height:1.5;">' +
     '🔒 <strong style="color:var(--text);">Pago protegido.</strong> El técnico recibe el dinero 48 horas después de terminar el trabajo, salvo que reportes un problema.</div>' +
-    '<div style="font-size:11px;color:var(--muted);text-align:center;margin-bottom:10px;">⏳ Tienes 15 minutos para pagar; si no, el técnico queda libre.</div>' +
+    '<div style="padding:11px 12px;background:rgba(244,164,41,.10);border:1px solid rgba(244,164,41,.4);border-radius:10px;font-size:13px;font-weight:700;color:var(--text);margin-bottom:10px;line-height:1.5;">⚠️ ' + _escHtml(aviso) + '</div>' +
+    (guardada ? '' : '<div style="font-size:11px;color:var(--muted);text-align:center;margin-bottom:10px;">⏳ Tienes 15 minutos para pagar; si no, el técnico queda libre.</div>') +
+    '<label style="display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;color:var(--muted);margin-bottom:12px;cursor:pointer;"><input type="checkbox" id="chk-sin-aviso-cobro" style="width:16px;height:16px;"> No volver a mostrar este aviso</label>' +
     '<button id="btn-confirmar-pagar" style="width:100%;padding:14px;border-radius:12px;background:var(--accent2);color:#1A0F00;font-family:\'Syne\',sans-serif;font-size:15px;font-weight:700;border:none;cursor:pointer;margin-bottom:8px;">💳 Confirmar y pagar ' + fmt(total) + ' →</button>' +
+    (guardada ? '<button id="btn-pagar-otra" style="width:100%;padding:12px;border-radius:12px;background:rgba(255,255,255,.07);border:.5px solid rgba(255,255,255,.1);color:var(--text);font-size:13px;cursor:pointer;margin-bottom:8px;">Pagar de otra forma</button>' : '') +
     '<button onclick="document.getElementById(\'modal-confirmar-tec\').remove()" style="width:100%;padding:12px;border-radius:12px;background:rgba(255,255,255,.07);border:.5px solid rgba(255,255,255,.1);color:var(--muted);font-size:13px;cursor:pointer;">Cancelar</button>' +
     '</div>';
   document.body.appendChild(overlay);
 
-  document.getElementById('btn-confirmar-pagar').onclick = async () => {
-    const btn = document.getElementById('btn-confirmar-pagar');
-    btn.disabled = true; btn.textContent = 'Confirmando...';
-    try {
-      // PASO 1: Elegir técnico en backend
-      const data = await apiFetch('/solicitudes/' + solicitudId + '/elegir-tecnico', {
-        method: 'POST', body: JSON.stringify({ tecnicoId }),
-      });
-      // Preservar id y total explícitamente — NO depender del spread
-      const previo = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
-      const solActual = previo.id === solicitudId ? previo : {};
-      localStorage.setItem('fx_solicitud_activa', JSON.stringify({
-        ...solActual,
-        id: solicitudId,                                    // siempre del scope, nunca del localStorage
-        total: total || solActual.total,                    // el monto que se le mostró
-        tecnicoNombre: data?.tecnico?.nombre || nombre,
-        tecnicoId,
-      }));
-
-      // PASO 2: Iniciar pago Flow — pasar solicitudId explícito
-      btn.textContent = 'Generando pago...';
-      overlay.remove();
-      await iniciarPago(solicitudId);                       // solicitudId del scope, no del localStorage
-
-    } catch (err) {
-      // Si el error es 409 (conflicto) ya está pagado — ir directo
-      if (err.message && (err.message.includes('409') || err.message.includes('Conflict') || err.message.includes('ya existe'))) {
-        overlay.remove();
-        showSuccess('Técnico confirmado. El pago ya fue procesado.');
-        actualizarPantallaEnCamino();
-        go('cli-en-camino');
-      } else {
-        showError(err.message || 'Error al confirmar');
-        // La oferta pudo vencer o el técnico tomar otro trabajo: lista al día
-        overlay.remove();
-        cargarTecnicosDisponibles(solicitudId);
-      }
-    }
+  // La casilla solo se guarda si la persona sigue adelante, no si cancela
+  const seguir = (otraForma) => {
+    if (document.getElementById('chk-sin-aviso-cobro').checked) localStorage.setItem('fx_sin_aviso_cobro', '1');
+    overlay.remove();
+    elegirYPagar({ ...datos, otraForma });
   };
+  document.getElementById('btn-confirmar-pagar').onclick = () => seguir(false);
+  const otra = document.getElementById('btn-pagar-otra');
+  if (otra) otra.onclick = () => seguir(true);
+}
+
+// Elige al técnico y cobra en el mismo paso. Sin tarjeta guardada (o si el monto no es
+// el que se mostró) se abre el resumen para pagar en Flow
+async function elegirYPagar({ tecnicoId, nombre, total, solicitudId, otraForma }) {
+  if (window._eligiendo) return;
+  window._eligiendo = true;
+  const espera = document.createElement('div');
+  espera.id = 'modal-espera';
+  espera.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:2500;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;color:var(--text);';
+  espera.textContent = 'Confirmando técnico...';
+  document.body.appendChild(espera);
+  let elegido = false;
+  try {
+    const data = await apiFetch('/solicitudes/' + solicitudId + '/elegir-tecnico', {
+      method: 'POST', body: JSON.stringify({ tecnicoId }),
+    });
+    elegido = true;
+    // Preservar id y total explícitamente — NO depender del spread
+    const previo = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+    const solActual = previo.id === solicitudId ? previo : {};
+    const activa = {
+      ...solActual,
+      id: solicitudId,                                    // siempre del scope, nunca del localStorage
+      total: total || solActual.total,                    // el monto que se le mostró
+      tecnicoNombre: data?.tecnico?.nombre || nombre,
+      tecnicoId,
+    };
+    localStorage.setItem('fx_solicitud_activa', JSON.stringify(activa));
+
+    espera.textContent = otraForma ? 'Abriendo el pago...' : 'Cobrando...';
+    const pago = await apiFetch('/pagos/iniciar', {
+      method: 'POST', body: JSON.stringify({ solicitudId }),
+    });
+    localStorage.setItem('fx_solicitud_activa', JSON.stringify({ ...activa, pagoId: pago.pagoId }));
+
+    if (otraForma) { window.location.href = pago.urlPago; return; }
+    if (pago.tarjeta && Math.round(pago.monto) === Math.round(total)) {
+      await apiFetch('/pagos/cobrar-tarjeta', {
+        method: 'POST', body: JSON.stringify({ solicitudId, tipo: 'inicial' }),
+      });
+      trasPagoAprobado();
+    } else {
+      mostrarModalPago({ ...pago, solicitudId, tipo: 'inicial' }, verPagoPendiente);
+    }
+  } catch (err) {
+    console.error('[FixYa] Error al elegir y pagar:', err.message);
+    if (elegido) {
+      // El técnico quedó elegido: se reintenta el pago desde su pantalla
+      showError(err.message || 'No se pudo cobrar. Intenta con "Pagar ahora".');
+      verPagoPendiente();
+    } else if (err.message && (err.message.includes('409') || err.message.includes('Conflict') || err.message.includes('ya existe'))) {
+      // Si el error es 409 (conflicto) ya está pagado — ir directo
+      showSuccess('Técnico confirmado. El pago ya fue procesado.');
+      actualizarPantallaEnCamino();
+      go('cli-en-camino');
+    } else {
+      showError(err.message || 'Error al confirmar');
+      // La oferta pudo vencer o el técnico tomar otro trabajo: lista al día
+      cargarTecnicosDisponibles(solicitudId);
+    }
+  } finally {
+    window._eligiendo = false;
+    espera.remove();
+  }
 }
 
 // ── Actualizar datos de la pantalla cli-en-camino ─────────────

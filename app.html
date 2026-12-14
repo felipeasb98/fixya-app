@@ -502,7 +502,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     <div class="reg-section-title">📄 Documentos de verificación</div>
     <div class="reg-field">
       <label class="reg-label">Foto de cédula de identidad <span>*</span></label>
-      <div class="upload-box" id="rt-cedula-box" onclick="simUpload('rt-cedula-box','rt-cedula-status','Cédula cargada ✓')">
+      <div class="upload-box" id="rt-cedula-box" onclick="elegirDocRegistro('cedula')">
         <div style="font-size:24px;margin-bottom:6px;">📷</div>
         <div style="font-size:13px;font-weight:600;">Subir foto de cédula</div>
         <div style="font-size:11px;color:var(--muted);margin-top:3px;">Ambos lados · JPG o PDF · Máx 5MB</div>
@@ -512,12 +512,14 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
 
     <div class="reg-field" id="rt-sec-field" style="display:none;">
       <label class="reg-label">Certificado SEC <span style="color:var(--accent2);">(requerido para Gas y Electricidad avanzada)</span></label>
-      <div class="upload-box" id="rt-sec-box" onclick="simUpload('rt-sec-box','rt-sec-status','Certificado SEC cargado ✓')">
+      <div class="upload-box" id="rt-sec-box" onclick="elegirDocRegistro('sec')">
         <div style="font-size:24px;margin-bottom:6px;">🛡️</div>
         <div style="font-size:13px;font-weight:600;">Subir certificado SEC</div>
         <div style="font-size:11px;color:var(--muted);margin-top:3px;">PDF · Máx 5MB</div>
       </div>
       <div id="rt-sec-status" style="display:none;font-size:12px;color:var(--accent);margin-top:6px;"></div>
+      <label class="reg-label" style="margin-top:10px;display:block;">Certificado válido hasta</label>
+      <input class="reg-input" id="rt-sec-vence" type="date">
     </div>
   </div>
 
@@ -3743,11 +3745,78 @@ function chkPass(id1, id2, barId) {
   if (confirmErr && p2) confirmErr.classList.toggle('show', p1 !== p2);
 }
 
-function simUpload(boxId, statusId, msg) {
-  const box = document.getElementById(boxId);
-  const status = document.getElementById(statusId);
-  if (box) box.classList.add('done');
-  if (status) { status.textContent = '✓ ' + msg; status.style.display = 'block'; }
+// Documentos del registro de técnico: quedan en memoria y viajan junto con la
+// solicitud (todavía no hay cuenta ni sesión para subirlos aparte)
+const DOCS_REG = {
+  cedula: { max: 2, box: 'rt-cedula-box', status: 'rt-cedula-status' },
+  sec:    { max: 1, box: 'rt-sec-box',    status: 'rt-sec-status' },
+};
+let _regDocs = { cedula: [], sec: [] };
+let _regDocsCargando = 0; // no enviar la solicitud con una foto a medio cargar
+
+function pintarDocsRegistro() {
+  Object.entries(DOCS_REG).forEach(([cual, cfg]) => {
+    const n = _regDocs[cual].length;
+    const box = document.getElementById(cfg.box);
+    const status = document.getElementById(cfg.status);
+    if (box) box.classList.toggle('done', n > 0);
+    if (!status) return;
+    status.style.display = n ? 'block' : 'none';
+    status.textContent = !n ? '' : cual === 'sec' ? '✓ Certificado SEC cargado'
+      : n > 1 ? '✓ Cédula cargada (2 archivos)'
+      : '✓ Cédula cargada (1 archivo). Si falta el otro lado, toca de nuevo.';
+  });
+}
+
+// PDF tal cual; las fotos se comprimen. Devuelve el contenido en base64
+async function _leerDocRegistro(file) {
+  let blob = file;
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+    if (file.size > 5 * 1024 * 1024) throw new Error('El PDF pesa más de 5 MB');
+  } else {
+    blob = await comprimirImagen(file, 1600); // debe poder leerse el documento
+    if (!blob) throw new Error('No se pudo leer la imagen. Prueba con otra foto (JPG o PNG)');
+  }
+  return new Promise((ok, err) => {
+    const lector = new FileReader();
+    lector.onload = () => ok(String(lector.result).split(',')[1] || '');
+    lector.onerror = () => err(new Error('No se pudo leer el archivo'));
+    lector.readAsDataURL(blob);
+  });
+}
+
+function elegirDocRegistro(cual) {
+  const viejo = document.getElementById('rt-doc-input');
+  if (viejo) viejo.remove();
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.id = 'rt-doc-input';
+  input.accept = 'image/*,application/pdf';
+  input.multiple = cual === 'cedula';
+  input.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;width:1px;height:1px;';
+  document.body.appendChild(input);
+
+  input.addEventListener('change', async () => {
+    const files = Array.from(input.files || []);
+    input.remove();
+    if (!files.length) return;
+    const { max, status } = DOCS_REG[cual];
+    const aviso = document.getElementById(status);
+    if (aviso) { aviso.textContent = 'Cargando…'; aviso.style.display = 'block'; }
+    _regDocsCargando++;
+    try {
+      const nuevos = [];
+      for (const f of files.slice(0, max)) nuevos.push(await _leerDocRegistro(f));
+      // El otro lado de la cédula se puede agregar después; si ya no cabe, se reemplaza
+      const antes = _regDocs[cual];
+      _regDocs[cual] = antes.length + nuevos.length <= max ? antes.concat(nuevos) : nuevos;
+    } catch (e) {
+      showError(e.message);
+    }
+    _regDocsCargando--;
+    pintarDocsRegistro();
+  });
+  input.click(); // en el mismo toque del usuario
 }
 
 const rubrosSel = new Set();
@@ -4444,6 +4513,15 @@ async function submitRegTec() {
   const pass2 = document.getElementById('rt-pass2')?.value;
   if (pass !== pass2) { showError('Las contraseñas no coinciden'); return; }
 
+  if (_regDocsCargando) { showError('Espera a que terminen de cargar los documentos'); return; }
+  if (!_regDocs.cedula.length) { showError('Sube la foto de tu cédula de identidad'); return; }
+  // El certificado solo va si el rubro lo pide (el campo está a la vista)
+  const conSec = _regDocs.sec.length && (rubrosSel.has('gas') || rubrosSel.has('electricidad'));
+  const secVence = document.getElementById('rt-sec-vence')?.value || '';
+  if (conSec && !secVence) { showError('Indica hasta cuándo es válido tu certificado SEC'); return; }
+  const peso = _regDocs.cedula.concat(conSec ? _regDocs.sec : []).reduce((s, d) => s + d.length, 0);
+  if (peso > 9.5 * 1024 * 1024) { showError('Los documentos pesan demasiado: juntos deben ser menos de 7 MB'); return; }
+
   const btn = document.querySelector('#s-reg-tec .btn-g');
   if (btn) { btn.disabled = true; btn.textContent = 'Enviando solicitud...'; }
 
@@ -4457,13 +4535,20 @@ async function submitRegTec() {
         telefono:    document.getElementById('rt-tel')?.value?.trim(),
         rut:         document.getElementById('rt-rut')?.value?.trim(),
         // "Gas (SEC)" no es un rubro de la BD: el gas es parte de gasfitería (la
-        // certificación SEC se sube y aprueba aparte, desde el perfil).
+        // certificación SEC la aprueba soporte aparte).
         rubros:      typeof rubrosSel !== 'undefined' ? Array.from(new Set(Array.from(rubrosSel).map(r => r === 'gas' ? 'gasfiteria' : r))) : [],
         banco:       document.getElementById('rt-banco')?.value?.trim(),
         tipoCuenta:  document.getElementById('rt-tipo-cuenta')?.value?.trim(),
         numeroCuenta: document.getElementById('rt-ncuenta')?.value?.trim(),
+        cedulaDocs:  _regDocs.cedula,
+        ...(conSec && { secDoc: _regDocs.sec[0], secVencimiento: secVence }),
       }),
     });
+
+    // Que no queden para otro registro en el mismo teléfono
+    _regDocs = { cedula: [], sec: [] };
+    pintarDocsRegistro();
+    const vence = document.getElementById('rt-sec-vence'); if (vence) vence.value = '';
 
     showSuccess('Solicitud enviada. Te avisaremos en 24-48 hrs.');
     setTimeout(() => go('s0'), 2000);
@@ -6878,6 +6963,7 @@ function comprimirImagen(file, maxWidth = 1280, calidad = 0.82) {
         canvas.getContext('2d').drawImage(img, 0, 0, w, h);
         canvas.toBlob(resolve, 'image/jpeg', calidad);
       };
+      img.onerror = () => resolve(null); // archivo que no es una imagen legible
       img.src = e.target.result;
     };
     reader.readAsDataURL(file);

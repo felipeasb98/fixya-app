@@ -601,7 +601,9 @@ async function cargarSec() {
     if (!tecnicos.length) { el.innerHTML = '<div class="empty-msg">No hay certificados en esta vista.</div>'; return; }
     el.innerHTML = tecnicos.map(t => {
       const pendiente = t.secEstado === 'pendiente';
-      const doc = urlSegura(t.secDocUrl);
+      // El subido en el registro es privado: se pide con la sesión de soporte
+      const privado = /\/api\/soporte\/documentos\/([a-f0-9]{48})$/.exec(t.secDocUrl || '')?.[1];
+      const doc = privado ? '' : urlSegura(t.secDocUrl);
       return `
       <div class="card-item">
         <div class="top">
@@ -613,7 +615,9 @@ async function cargarSec() {
           ${esc((t.rubros || []).map(r => r.rubro.emoji + ' ' + r.rubro.nombre).join(', ') || '—')}<br>
           Vence: <b>${t.secVencimiento ? new Date(t.secVencimiento).toLocaleDateString('es-CL') : '—'}</b>${t.secNumero ? ` · N° ${esc(t.secNumero)}` : ''}<br>
           ${!pendiente ? `${t.secEstado === 'rechazado' ? 'Motivo: ' + esc(t.secMotivoRechazo || '—') + '<br>' : ''}Revisado por ${esc(t.secRevisadoPorNombre || '—')} el ${fmtFecha(t.secRevisadoAt)}<br>` : ''}
-          ${doc ? `<a href="${doc}" target="_blank" rel="noopener"><img src="${doc}" style="width:110px;height:80px;object-fit:cover;border-radius:6px;margin-top:6px;"></a><br><a href="${doc}" target="_blank" rel="noopener">Ver certificado en grande</a>` : '<i>Sin documento</i>'}
+          ${doc ? `<a href="${doc}" target="_blank" rel="noopener"><img src="${doc}" style="width:110px;height:80px;object-fit:cover;border-radius:6px;margin-top:6px;"></a><br><a href="${doc}" target="_blank" rel="noopener">Ver certificado en grande</a>`
+            : privado ? `<button class="btn-ghost" style="margin-top:6px;" onclick="verDocumentos('Certificado SEC','${privado}')">Ver certificado</button>`
+            : '<i>Sin documento</i>'}
         </div>
         ${pendiente ? `
           <div class="actions">
@@ -1034,7 +1038,7 @@ async function cargarTecnicos() {
     if (!tecnicos.length) { el.innerHTML = '<div class="empty-msg">Sin técnicos registrados.</div>'; return; }
     el.innerHTML = `
       <div class="table-wrap"><table><thead><tr>
-        <th>Nombre</th><th>Rubros</th><th>Activo</th><th>Disponible</th><th>Comisión</th><th>Rating</th><th>Trabajos</th><th>SEC</th><th>Cuenta</th>
+        <th>Nombre</th><th>Rubros</th><th>Activo</th><th>Disponible</th><th>Comisión</th><th>Rating</th><th>Trabajos</th><th>SEC</th><th>Cédula</th><th>Cuenta</th>
       </tr></thead><tbody>
         ${tecnicos.map(t => `
           <tr>
@@ -1047,6 +1051,7 @@ async function cargarTecnicos() {
             <td>${t.ratingPromedio?.toFixed(1) ?? '—'} (${t.totalRatings})</td>
             <td>${t.trabajosCompletados}</td>
             <td>${t.secVerificado ? '<span class="pill pill-green">Verificado</span>' : '<span class="pill pill-muted">No</span>'}</td>
+            <td>${t.cedula?.length ? `<button class="btn-ghost" onclick="verDocumentos('Cédula de identidad','${t.cedula.join(',')}')">Ver</button>` : '<span class="pill pill-muted">Sin foto</span>'}</td>
             <td>${!t.cuentaRegistrada ? '<span class="pill pill-red">Sin cuenta</span>'
               : (Session.perfil().esAdmin ? `<button class="btn-ghost" onclick="verCuentaTecnico('${t.id}')">Ver datos</button>` : '<span class="pill pill-green">Registrada</span>')}</td>
           </tr>
@@ -1055,6 +1060,36 @@ async function cargarTecnicos() {
     `;
   } catch (e) {
     el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
+  }
+}
+
+// Cédula y certificado SEC del registro: no tienen enlace público, se descargan con
+// la sesión de soporte y se muestran desde la memoria del navegador
+let _urlsDocumentos = [];
+async function bajarDocumento(id) {
+  const pedir = () => fetch(API + '/soporte/documentos/' + id, { headers: { Authorization: 'Bearer ' + Session.token() } });
+  let res = await pedir();
+  if (res.status === 401) { await apiFetch('/soporte/dashboard'); res = await pedir(); } // apiFetch renueva la sesión
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'No se pudo abrir el documento');
+  return res.blob();
+}
+
+async function verDocumentos(titulo, ids) {
+  const cabecera = `<h3>${esc(titulo)} <button class="modal-close" onclick="cerrarModal()">✕</button></h3>`;
+  abrirModal(cabecera + '<div class="loading-msg">Cargando…</div>');
+  try {
+    const archivos = await Promise.all(ids.split(',').map(bajarDocumento));
+    _urlsDocumentos.forEach(u => URL.revokeObjectURL(u));
+    _urlsDocumentos = archivos.map(a => URL.createObjectURL(a));
+    abrirModal(cabecera + archivos.map((a, i) => {
+      const u = _urlsDocumentos[i];
+      const vista = a.type === 'application/pdf'
+        ? `<iframe src="${u}" style="width:100%;height:60vh;border:0;border-radius:6px;"></iframe>`
+        : `<img src="${u}" style="max-width:100%;max-height:60vh;border-radius:6px;">`;
+      return `<div style="margin-bottom:12px;">${vista}<br><a href="${u}" target="_blank" rel="noopener" style="color:var(--accent);">Abrir en grande</a></div>`;
+    }).join(''));
+  } catch (e) {
+    abrirModal(cabecera + `<div class="empty-msg">${esc(e.message)}</div>`);
   }
 }
 

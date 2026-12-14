@@ -5309,12 +5309,11 @@ async function cargarSancion() {
   } else if (s.enRevision) {
     titulo = '🔎 Tu cuenta está en revisión';
     texto = 'Una persona de FixYa revisará las fallas de los últimos 30 días y te avisará.';
-  } else if (s.fallas === 1) {
-    titulo = '⚠️ Tienes 1 falla en los últimos 30 días';
-    texto = 'Con otra no podrás postular por 1 semana.';
-  } else if (s.fallas > 1) {
-    titulo = '⚠️ Tienes ' + s.fallas + ' fallas en los últimos 30 días';
-    texto = 'Con otra, FixYa revisará tu cuenta.';
+  } else if (s.fallas > 0) {
+    titulo = '⚠️ Tienes ' + s.fallas + (s.fallas === 1 ? ' falla' : ' fallas') + ' en los últimos 30 días';
+    texto = s.fallas === 1 ? 'Con otra no podrás postular por 48 horas.'
+      : s.fallas === 2 ? 'Con otra no podrás postular por 1 semana.'
+      : 'Con otra, FixYa revisará tu cuenta.';
   }
   caja.style.display = titulo ? '' : 'none';
   caja.innerHTML = titulo

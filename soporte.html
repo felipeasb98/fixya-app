@@ -122,6 +122,7 @@
     <div class="nav-item" data-tab="disputas" onclick="switchTab('disputas')">Disputas <span class="nav-badge hidden" id="badge-disputas"></span></div>
     <div class="nav-item" data-tab="mensajes" onclick="switchTab('mensajes')">Mensajes <span class="nav-badge hidden" id="badge-mensajes"></span></div>
     <div class="nav-item" data-tab="solicitudes" onclick="switchTab('solicitudes')">Solicitudes</div>
+    <div class="nav-item" data-tab="cancelaciones" onclick="switchTab('cancelaciones')">Cancelaciones</div>
     <div class="nav-item" data-tab="sec" onclick="switchTab('sec')">Certificaciones SEC <span class="nav-badge hidden" id="badge-sec"></span></div>
     <div class="nav-item" data-tab="tecnicos" onclick="switchTab('tecnicos')">Técnicos</div>
     <div class="nav-item" data-tab="usuarios" onclick="switchTab('usuarios')">Usuarios</div>
@@ -200,6 +201,12 @@
         </select>
       </div>
       <div id="solicitudes-list"><div class="loading-msg">Cargando…</div></div>
+    </div>
+
+    <!-- Cancelaciones -->
+    <div id="tab-cancelaciones" class="tab-panel hidden">
+      <h1>Cancelaciones</h1>
+      <div id="cancelaciones-list"><div class="loading-msg">Cargando…</div></div>
     </div>
 
     <!-- Certificaciones SEC enviadas por técnicos -->
@@ -385,6 +392,7 @@ function switchTab(tab) {
   if (tab === 'mensajes') cargarMensajes();
   if (tab === 'sec') cargarSec();
   if (tab === 'solicitudes') cargarSolicitudes();
+  if (tab === 'cancelaciones') cargarCancelaciones();
   if (tab === 'tecnicos') cargarTecnicos();
   if (tab === 'usuarios') cargarUsuarios();
   if (tab === 'cuentas') cargarCuentas();
@@ -875,6 +883,66 @@ async function verSolicitud(id) {
     `);
   } catch (e) {
     alert('Error: ' + e.message);
+  }
+}
+
+// ── Cancelaciones ────────────────────────────────
+const TIPO_CANCELACION = {
+  tecnico: 'Técnico: no pudo ir', no_llego: 'Cliente: el técnico no llegó', ausente: 'Cliente ausente',
+  ajuste: 'Sin acuerdo de tarifa', cliente: 'Cliente',
+};
+function distanciaTexto(c) {
+  if (c.distanciaM == null) return '<span style="color:var(--muted);">Sin ubicación</span>';
+  const d = c.distanciaM < 1000 ? c.distanciaM + ' m' : (c.distanciaM / 1000).toFixed(1).replace('.', ',') + ' km';
+  const antes = Math.round((new Date(c.createdAt) - new Date(c.ubicacionAt)) / 60000);
+  return d + (antes >= 1 ? `<br><span style="color:var(--muted);font-size:11px;">hace ${antes} min</span>` : '');
+}
+async function cargarCancelaciones() {
+  const el = document.getElementById('cancelaciones-list');
+  el.innerHTML = '<div class="loading-msg">Cargando…</div>';
+  try {
+    const { cancelaciones, tecnicos } = await apiFetch('/soporte/cancelaciones');
+    if (!cancelaciones.length) { el.innerHTML = '<div class="empty-msg">Sin cancelaciones.</div>'; return; }
+    const resumen = !tecnicos.length ? '<div class="empty-msg">Ningún técnico con fallas en los últimos 30 días.</div>' : `
+      <div class="table-wrap"><table><thead><tr>
+        <th>Técnico</th><th>No pudo ir</th><th>No llegó</th><th>En la puerta</th><th>Tardías</th><th></th>
+      </tr></thead><tbody>
+        ${tecnicos.map(t => `
+          <tr>
+            <td>${esc(t.nombre || '—')}</td>
+            <td>${t.noPudoIr}</td>
+            <td>${t.noLlego}</td>
+            <td>${t.enPuerta}</td>
+            <td>${t.tardias}</td>
+            <td>${t.seguido ? '<span class="pill pill-red">Cancela seguido</span> ' : ''}${t.enPuerta ? '<span class="pill pill-red">Revisar</span>' : ''}</td>
+          </tr>
+        `).join('')}
+      </tbody></table></div>`;
+    el.innerHTML = `
+      <div class="meta" style="margin-bottom:8px;font-weight:700;">Técnicos, últimos 30 días</div>
+      ${resumen}
+      <div class="meta" style="margin:18px 0 4px;font-weight:700;">Detalle</div>
+      <div class="meta" style="margin-bottom:8px;">«En la puerta»: el técnico estaba a 300 m o menos del domicilio y el trabajo se cayó sin que nadie pagara. No prueba nada por sí solo.</div>
+      <div class="table-wrap"><table><thead><tr>
+        <th>Fecha</th><th>Pedido</th><th>Qué pasó</th><th>Técnico</th><th>Cliente</th><th>Distancia del técnico</th><th>Motivo</th><th>Cargo</th><th>Devuelto</th>
+      </tr></thead><tbody>
+        ${cancelaciones.map(c => `
+          <tr class="clickable" onclick="verSolicitud('${esc(c.solicitudId)}')">
+            <td>${fmtFecha(c.createdAt)}</td>
+            <td>${esc(c.codigo || '—')}<br><span style="color:var(--muted);font-size:11px;">${esc(c.trabajo || '')}</span></td>
+            <td>${esc(TIPO_CANCELACION[c.tipo] || c.tipo)}${c.tardia ? ' <span class="pill pill-yellow">Tardía</span>' : ''}${c.posibleArreglo ? ' <span class="pill pill-red">En la puerta</span>' : ''}</td>
+            <td>${esc(c.tecnico || '—')}</td>
+            <td>${esc(c.cliente || '—')}</td>
+            <td>${c.tecnicoId ? distanciaTexto(c) : '—'}</td>
+            <td style="max-width:220px;white-space:normal;">${esc(c.motivo || '—')}</td>
+            <td>${fmtMonto(c.cargoVisita)}</td>
+            <td>${fmtMonto(c.montoReembolsado)}</td>
+          </tr>
+        `).join('')}
+      </tbody></table></div>
+    `;
+  } catch (e) {
+    el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
   }
 }
 

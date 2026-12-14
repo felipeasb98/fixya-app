@@ -8156,19 +8156,80 @@ async function tecTermino() {
 // ════════════════════════════════════════════════════════════
 // TÉCNICO — Cancelar trabajo
 // ════════════════════════════════════════════════════════════
+// "No puedo ir": como preguntar(), pero exige elegir un motivo. Devuelve el texto
+// del motivo, o null si se arrepiente.
+function pedirMotivoRetiro(mensaje) {
+  return new Promise(resolve => {
+    if (document.getElementById('modal-preguntar')) return resolve(null);
+    const OTRO = 'Otro motivo';
+    const motivos = ['Tuve una emergencia', 'Problema de transporte', 'No alcanzo a llegar',
+      'No es mi especialidad o me faltan herramientas', 'El cliente me pidió cancelar', OTRO];
+    const overlay = document.createElement('div');
+    overlay.id = 'modal-preguntar';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:3000;display:flex;align-items:flex-end;justify-content:center;';
+    overlay.innerHTML =
+      '<div role="dialog" aria-modal="true" style="background:var(--card);border-radius:20px 20px 0 0;padding:24px 20px 36px;width:100%;max-width:420px;max-height:92%;overflow-y:auto;">' +
+      '<div style="width:36px;height:4px;background:rgba(255,255,255,.15);border-radius:99px;margin:0 auto 18px;"></div>' +
+      '<div style="font-size:17px;font-weight:800;margin-bottom:8px;">¿Confirmas que quieres retirarte?</div>' +
+      '<div data-mensaje style="font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:14px;"></div>' +
+      '<div style="font-size:13px;font-weight:700;margin-bottom:8px;">¿Por qué no puedes ir?</div>' +
+      '<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px;">' +
+      motivos.map(m => '<div class="chip-motivo" data-motivo>' + m + '</div>').join('') +
+      '</div>' +
+      '<textarea data-detalle maxlength="200" rows="2" placeholder="Cuéntanos más (opcional)" style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1.5px solid var(--border);background:var(--card2);color:inherit;font-family:inherit;font-size:13px;resize:none;margin-bottom:8px;"></textarea>' +
+      '<div style="font-size:11px;color:var(--muted);margin-bottom:12px;">Queda registrado el motivo y dónde estás al retirarte.</div>' +
+      '<button data-si class="btn btn-r" style="margin-bottom:8px;" disabled>Sí, retirarme</button>' +
+      '<button data-no style="width:100%;padding:12px;border-radius:12px;background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.13);color:rgba(240,244,255,.8);font-family:\'Syne\',sans-serif;font-size:14px;font-weight:700;cursor:pointer;">Volver</button>' +
+      '</div>';
+    overlay.querySelector('[data-mensaje]').textContent = mensaje;
+    const si = overlay.querySelector('[data-si]');
+    const detalle = overlay.querySelector('[data-detalle]');
+    let elegido = '';
+    const revisar = () => {
+      si.disabled = !elegido || (elegido === OTRO && detalle.value.trim().length < 5);
+      si.style.opacity = si.disabled ? '.45' : '1';
+    };
+    overlay.querySelectorAll('[data-motivo]').forEach(chip => chip.onclick = () => {
+      overlay.querySelectorAll('[data-motivo]').forEach(c => c.classList.toggle('on', c === chip));
+      elegido = chip.textContent;
+      detalle.placeholder = elegido === OTRO ? 'Escribe el motivo' : 'Cuéntanos más (opcional)';
+      revisar();
+    });
+    detalle.oninput = revisar;
+    const responder = (v) => { overlay.remove(); resolve(v); };
+    si.onclick = () => {
+      const extra = detalle.value.trim();
+      responder(extra ? elegido + ' — ' + extra : elegido);
+    };
+    overlay.querySelector('[data-no]').onclick = () => responder(null);
+    document.body.appendChild(overlay);
+    revisar();
+  });
+}
+
 // idTrabajo: el elegido en "Mis trabajos"; sin él, el trabajo activo
+let _retirandose = false;
 async function cancelarTrabajo(idTrabajo) {
   const id = idTrabajo || getSolicitudActiva().id;
-  if (!id) return;
+  if (!id || _retirandose) return;
+  _retirandose = true;
   try {
     // El servidor dice qué pasa si se retira ahora (penalización, cargo de visita)
     const v = await apiFetch('/solicitudes/' + id + '/cancelacion');
     if (!v.permitido) { showError(v.mensaje); return; }
-    if (!(await preguntar('¿Confirmas que quieres retirarte?', v.mensaje, 'Sí, retirarme'))) return;
-    await apiFetch('/solicitudes/' + id + '/cancelar', { method: 'PATCH', body: JSON.stringify({ motivo: 'Cancelado por el técnico' }) });
+    let motivo = 'Cancelado por el técnico';
+    if (v.pideMotivo) {
+      motivo = await pedirMotivoRetiro(v.mensaje);
+      if (!motivo) return;
+    } else if (!(await preguntar('¿Confirmas que quieres retirarte?', v.mensaje, 'Sí, retirarme'))) return;
+    // Dónde está al retirarse. Si el GPS no responde pronto, se cancela igual
+    const pos = await Promise.race([posicionTecnico(), new Promise(ok => setTimeout(() => ok(null), 6000))]);
+    await apiFetch('/solicitudes/' + id + '/cancelar', { method: 'PATCH', body: JSON.stringify({ motivo, ...pos }) });
   } catch (e) {
     showError((e && e.message) || 'No se pudo cancelar'); // el trabajo sigue activo
     return;
+  } finally {
+    _retirandose = false;
   }
   showSuccess('Trabajo cancelado. El cliente fue notificado.');
   if (getSolicitudActiva().id === id) { detenerGPSTecnico(); localStorage.removeItem('fx_solicitud_activa'); }

@@ -490,7 +490,8 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
         <div class="rubro-chip" onclick="toggleRubro(this,'electricidad')">⚡ Electricidad</div>
         <div class="rubro-chip" onclick="toggleRubro(this,'cerrajeria')">🔑 Cerrajería</div>
         <div class="rubro-chip" onclick="toggleRubro(this,'handyman')">🧱 Reparaciones</div>
-        <div class="rubro-chip" onclick="toggleRubro(this,'gas')">🔥 Gas (SEC)</div>
+        <!-- Gas (SEC): oculto hasta que el catálogo tenga trabajos de gas (2026-12-15). Para volver: sacar el comentario.
+        <div class="rubro-chip" onclick="toggleRubro(this,'gas')">🔥 Gas (SEC)</div> -->
         <div class="rubro-chip" onclick="toggleRubro(this,'pintura')">🎨 Pintura</div>
       </div>
       <div class="reg-hint">Selecciona al menos uno</div>
@@ -511,7 +512,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     </div>
 
     <div class="reg-field" id="rt-sec-field" style="display:none;">
-      <label class="reg-label">Certificado SEC <span style="color:var(--accent2);">(requerido para Gas y Electricidad avanzada)</span></label>
+      <label class="reg-label">Certificado SEC <span style="color:var(--accent2);">(requerido para Electricidad)</span></label>
       <div class="upload-box" id="rt-sec-box" onclick="elegirDocRegistro('sec')">
         <div style="font-size:24px;margin-bottom:6px;">🛡️</div>
         <div style="font-size:13px;font-weight:600;">Subir certificado SEC</div>
@@ -1111,13 +1112,14 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
   <div class="lbl" style="margin-bottom:8px;">Con tu certificación SEC puedes</div>
   <div class="card" style="margin-bottom:12px;padding:12px 14px;">
     <div style="display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:.5px solid var(--border);">
-      <span style="font-size:18px;">🔥</span>
-      <div><div style="font-size:13px;font-weight:600;">Acceder a trabajos SEC</div><div style="font-size:11px;color:var(--muted);">Gas y electricidad avanzada · Solo técnicos certificados</div></div>
+      <span style="font-size:18px;">⚡</span>
+      <div><div style="font-size:13px;font-weight:600;">Acceder a trabajos SEC</div><div style="font-size:11px;color:var(--muted);">Electricidad · Solo técnicos certificados</div></div>
     </div>
+    <!-- "Mayor ingreso por trabajo / Los trabajos de gas tienen MO premium": oculto, no hay trabajos de gas (2026-12-15)
     <div style="display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:.5px solid var(--border);">
       <span style="font-size:18px;">💰</span>
       <div><div style="font-size:13px;font-weight:600;">Mayor ingreso por trabajo</div><div style="font-size:11px;color:var(--muted);">Los trabajos de gas tienen MO premium vs otros rubros</div></div>
-    </div>
+    </div> -->
     <div style="display:flex;gap:10px;align-items:center;padding:7px 0;">
       <span style="font-size:18px;">⭐</span>
       <div><div style="font-size:13px;font-weight:600;">Badge SEC en tu perfil</div><div style="font-size:11px;color:var(--muted);">Los clientes ven tu certificación antes de elegirte</div></div>
@@ -1349,28 +1351,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
 <div class="topbar"><div class="back-btn" onclick="back()">←</div><div class="topbar-title">⚡ Electricidad básica</div></div>
 <div class="wrap">
   <div class="trabajo-list">
-    <div class="trabajo-item" onclick="selTrabajo('Enchufe que no funciona',24000,4000,8,'45 min','asap')">
-      <div class="tj-ic">🔌</div><div class="tj-info"><div class="tj-name">Enchufe que no funciona</div><div class="tj-sub">Diagnóstico + reparación o reemplazo</div></div>
-      <div class="tj-price"><div class="tj-total-lbl">Total</div><div class="tj-mo">$30.800</div></div><div class="info-btn" onclick="event.stopPropagation();showInfo('Enchufe que no funciona')" title="Ver descripción">ⓘ</div><div class="tj-arrow">›</div>
-    </div>
-    <div class="trabajo-item" onclick="selTrabajo('Interruptor malo',21000,3500,8,'30–45 min','asap')">
-      <div class="tj-ic">🔘</div><div class="tj-info"><div class="tj-name">Interruptor malo</div><div class="tj-sub">Reemplazo simple o doble · Sin interruptor</div></div>
-      <div class="tj-price"><div class="tj-total-lbl">Total</div><div class="tj-mo">$26.950</div></div><div class="info-btn" onclick="event.stopPropagation();showInfo('Interruptor malo')" title="Ver descripción">ⓘ</div><div class="tj-arrow">›</div>
-    </div>
-    <div class="trabajo-item" onclick="selTrabajo('Cambio de luminaria',25000,5000,8,'45 min','asap')">
-      <div class="tj-ic">💡</div><div class="tj-info"><div class="tj-name">Cambio de luminaria</div><div class="tj-sub">Plafón, spot, aplique · Sin artefacto</div></div>
-      <div class="tj-price"><div class="tj-total-lbl">Total</div><div class="tj-mo">$33.000</div></div><div class="info-btn" onclick="event.stopPropagation();showInfo('Cambio de luminaria')" title="Ver descripción">ⓘ</div><div class="tj-arrow">›</div>
-    </div>
-    <div class="trabajo-item" onclick="selTrabajo('Instalación de lámpara',25000,4000,8,'45 min','asap')">
-      <div class="tj-ic">🪔</div><div class="tj-info"><div class="tj-name">Instalación de lámpara</div><div class="tj-sub">Colgante o de pie · Sin lámpara</div></div>
-      <div class="tj-price"><div class="tj-total-lbl">Total</div><div class="tj-mo">$31.900</div></div><div class="info-btn" onclick="event.stopPropagation();showInfo('Instalación de lámpara')" title="Ver descripción">ⓘ</div><div class="tj-arrow">›</div>
-    </div>
-    
-    <div class="trabajo-item" onclick="selTrabajo('Instalación de timbre o citófono simple',34000,5500,8,'1 hr','asap')">
-      <div class="tj-ic">🔔</div><div class="tj-info"><div class="tj-name">Timbre / citófono simple</div><div class="tj-sub">Instalación básica · Sin equipo incluido</div></div>
-      <div class="tj-price"><div class="tj-total-lbl">Total</div><div class="tj-mo">$43.450</div></div><div class="info-btn" onclick="event.stopPropagation();showInfo('Instalación de timbre o citófono simple')" title="Ver descripción">ⓘ</div><div class="tj-arrow">›</div>
-    </div>
-    <!-- SECCIÓN ELÉCTRICO SEC -->
+    <!-- Toda la electricidad exige técnico SEC (2026-12-15) -->
     <div style="display:flex;align-items:center;gap:8px;margin:16px 0 8px;padding:0 2px;">
       <div style="flex:1;height:.5px;background:rgba(77,158,255,.2);"></div>
       <div style="display:flex;align-items:center;gap:5px;padding:3px 10px;background:rgba(77,158,255,.07);border:.5px solid rgba(77,158,255,.25);border-radius:99px;white-space:nowrap;">
@@ -1378,6 +1359,27 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
         <span style="font-size:10px;font-weight:700;color:#4D9EFF;letter-spacing:.3px;">ELÉCTRICO · SOLO TÉCNICOS SEC</span>
       </div>
       <div style="flex:1;height:.5px;background:rgba(77,158,255,.2);"></div>
+    </div>
+    <div class="trabajo-item" style="border-left:2.5px solid rgba(77,158,255,.5);" onclick="selTrabajo('Enchufe que no funciona',24000,4000,8,'45 min','asap')">
+      <div class="tj-ic">🔌</div><div class="tj-info"><div class="tj-name">Enchufe que no funciona</div><div class="tj-sub">Diagnóstico + reparación o reemplazo</div></div>
+      <div class="tj-price"><div class="tj-total-lbl">Total</div><div class="tj-mo">$30.800</div></div><div class="info-btn" onclick="event.stopPropagation();showInfo('Enchufe que no funciona')" title="Ver descripción">ⓘ</div><div class="tj-arrow">›</div>
+    </div>
+    <div class="trabajo-item" style="border-left:2.5px solid rgba(77,158,255,.5);" onclick="selTrabajo('Interruptor malo',21000,3500,8,'30–45 min','asap')">
+      <div class="tj-ic">🔘</div><div class="tj-info"><div class="tj-name">Interruptor malo</div><div class="tj-sub">Reemplazo simple o doble · Sin interruptor</div></div>
+      <div class="tj-price"><div class="tj-total-lbl">Total</div><div class="tj-mo">$26.950</div></div><div class="info-btn" onclick="event.stopPropagation();showInfo('Interruptor malo')" title="Ver descripción">ⓘ</div><div class="tj-arrow">›</div>
+    </div>
+    <div class="trabajo-item" style="border-left:2.5px solid rgba(77,158,255,.5);" onclick="selTrabajo('Cambio de luminaria',25000,5000,8,'45 min','asap')">
+      <div class="tj-ic">💡</div><div class="tj-info"><div class="tj-name">Cambio de luminaria</div><div class="tj-sub">Plafón, spot, aplique · Sin artefacto</div></div>
+      <div class="tj-price"><div class="tj-total-lbl">Total</div><div class="tj-mo">$33.000</div></div><div class="info-btn" onclick="event.stopPropagation();showInfo('Cambio de luminaria')" title="Ver descripción">ⓘ</div><div class="tj-arrow">›</div>
+    </div>
+    <div class="trabajo-item" style="border-left:2.5px solid rgba(77,158,255,.5);" onclick="selTrabajo('Instalación de lámpara',25000,4000,8,'45 min','asap')">
+      <div class="tj-ic">🪔</div><div class="tj-info"><div class="tj-name">Instalación de lámpara</div><div class="tj-sub">Colgante o de pie · Sin lámpara</div></div>
+      <div class="tj-price"><div class="tj-total-lbl">Total</div><div class="tj-mo">$31.900</div></div><div class="info-btn" onclick="event.stopPropagation();showInfo('Instalación de lámpara')" title="Ver descripción">ⓘ</div><div class="tj-arrow">›</div>
+    </div>
+    
+    <div class="trabajo-item" style="border-left:2.5px solid rgba(77,158,255,.5);" onclick="selTrabajo('Instalación de timbre o citófono simple',34000,5500,8,'1 hr','asap')">
+      <div class="tj-ic">🔔</div><div class="tj-info"><div class="tj-name">Timbre / citófono simple</div><div class="tj-sub">Instalación básica · Sin equipo incluido</div></div>
+      <div class="tj-price"><div class="tj-total-lbl">Total</div><div class="tj-mo">$43.450</div></div><div class="info-btn" onclick="event.stopPropagation();showInfo('Instalación de timbre o citófono simple')" title="Ver descripción">ⓘ</div><div class="tj-arrow">›</div>
     </div>
     <div class="trabajo-item" style="border-left:2.5px solid rgba(77,158,255,.5);" onclick="selTrabajo('Corte parcial de luz en zona específica',42000,4000,8,'1–2 hrs','full')">
       <div class="tj-ic">⚡</div><div class="tj-info"><div class="tj-name">Corte parcial de luz en zona</div><div class="tj-sub">Diagnóstico + reparación en circuito existente</div></div>
@@ -3869,13 +3871,13 @@ const INFO_DATA = {
   'Problema con descarga de WC': { ic:'🚽', desc:'Revisión y reparación del mecanismo de descarga, flotador o válvula del WC.', inc:['Diagnóstico del mecanismo','Reparación o ajuste','Prueba de descarga'], noinc:['Cambio completo del mecanismo de carga y descarga','Reparación si requiere repuestos específicos'], dur:'1 hr', mat:'$6.000 estimado' },
   'Cambio de flotador de WC': { ic:'🔩', desc:'Reemplazo del flotador o mecanismo interno del estanque del WC.', inc:['Retiro del flotador antiguo','Instalación del nuevo','Regulación y prueba'], noinc:['Cambio completo del estanque','Mecanismo completo de carga y descarga'], dur:'30 min', mat:'$4.000 estimado' },
   'Sellado de filtraciones en uniones visibles': { ic:'🩹', desc:'Sellado de filtraciones menores en uniones visibles usando silicona sanitaria. Aplica en tina, ducha, base de WC, mesón de cocina y uniones de cerámica.', inc:['Limpieza y preparación de la superficie','Aplicación de silicona sanitaria','Tiempo de curado y prueba visual'], noinc:['Cañerías con agua a presión — la silicona no aguanta presión','Filtraciones en cañerías empotradas o bajo muro','Uniones con daño estructural en la cerámica'], dur:'45 min', mat:'$4.000 estimado (silicona sanitaria)' },
-  'Enchufe que no funciona': { ic:'🔌', desc:'Diagnóstico y reparación de enchufe sin funcionamiento. Incluye revisión del circuito.', inc:['Diagnóstico del problema','Reparación o reemplazo del enchufe','Prueba de funcionamiento'], noinc:['Instalación en punto inexistente','Trabajos en tablero eléctrico'], dur:'45 min', mat:'$4.000 estimado' },
-  'Interruptor malo': { ic:'💡', desc:'Reemplazo de interruptor de luz dañado o sin funcionamiento.', inc:['Retiro del interruptor antiguo','Instalación del nuevo','Prueba'], noinc:['Cambio de cableado','Trabajos en tablero'], dur:'30–45 min', mat:'$3.500 estimado' },
-  'Cambio de luminaria': { ic:'💡', desc:'Retiro de luminaria antigua e instalación de nueva en punto existente.', inc:['Retiro de luminaria antigua','Instalación de nueva','Prueba de encendido'], noinc:['La luminaria nueva (cliente la provee)','Instalación de nuevo punto de luz'], dur:'45 min', mat:'$5.000 estimado' },
-  'Instalación de lámpara': { ic:'🔆', desc:'Instalación de lámpara colgante, aplique o plafón en punto de luz existente.', inc:['Instalación en punto existente','Conexión y prueba'], noinc:['La lámpara (cliente la provee)','Instalación de nuevo punto'], dur:'45 min', mat:'$4.000 estimado' },
+  'Enchufe que no funciona': { ic:'🔌', desc:'⚡ Requiere técnico certificado SEC. Diagnóstico y reparación de enchufe sin funcionamiento. Incluye revisión del circuito.', inc:['Diagnóstico del problema','Reparación o reemplazo del enchufe','Prueba de funcionamiento'], noinc:['Instalación en punto inexistente','Trabajos en tablero eléctrico'], dur:'45 min', mat:'$4.000 estimado' },
+  'Interruptor malo': { ic:'💡', desc:'⚡ Requiere técnico certificado SEC. Reemplazo de interruptor de luz dañado o sin funcionamiento.', inc:['Retiro del interruptor antiguo','Instalación del nuevo','Prueba'], noinc:['Cambio de cableado','Trabajos en tablero'], dur:'30–45 min', mat:'$3.500 estimado' },
+  'Cambio de luminaria': { ic:'💡', desc:'⚡ Requiere técnico certificado SEC. Retiro de luminaria antigua e instalación de nueva en punto existente.', inc:['Retiro de luminaria antigua','Instalación de nueva','Prueba de encendido'], noinc:['La luminaria nueva (cliente la provee)','Instalación de nuevo punto de luz'], dur:'45 min', mat:'$5.000 estimado' },
+  'Instalación de lámpara': { ic:'🔆', desc:'⚡ Requiere técnico certificado SEC. Instalación de lámpara colgante, aplique o plafón en punto de luz existente.', inc:['Instalación en punto existente','Conexión y prueba'], noinc:['La lámpara (cliente la provee)','Instalación de nuevo punto'], dur:'45 min', mat:'$4.000 estimado' },
   'Corte parcial de luz en zona específica': { ic:'⚡', desc:'⚡ Requiere técnico certificado SEC. Diagnóstico y reparación de corte de luz en una zona o habitación del domicilio.', inc:['Diagnóstico del circuito','Reparación del problema','Prueba de funcionamiento'], noinc:['Trabajos en la red exterior','Cambio completo de instalación'], dur:'1–2 hrs', mat:'$4.000 estimado' },
   'Problema con automático (breaker)': { ic:'⚡', desc:'⚡ Requiere técnico certificado SEC. Revisión y solución de problemas con el automático o breaker del tablero.', inc:['Diagnóstico del tablero','Restablecimiento o cambio del automático','Prueba'], noinc:['Cambio completo del tablero','Instalación de nuevos circuitos'], dur:'1 hr', mat:'$6.000 estimado' },
-  'Instalación de timbre o citófono simple': { ic:'🔔', desc:'Instalación de timbre inalámbrico o citófono simple en punto existente.', inc:['Instalación del dispositivo','Conexión eléctrica','Prueba de funcionamiento'], noinc:['El dispositivo (cliente lo provee)','Instalación de cableado nuevo'], dur:'1 hr', mat:'$5.500 estimado' },
+  'Instalación de timbre o citófono simple': { ic:'🔔', desc:'⚡ Requiere técnico certificado SEC. Instalación de timbre inalámbrico o citófono simple en punto existente.', inc:['Instalación del dispositivo','Conexión eléctrica','Prueba de funcionamiento'], noinc:['El dispositivo (cliente lo provee)','Instalación de cableado nuevo'], dur:'1 hr', mat:'$5.500 estimado' },
   'Diagnóstico eléctrico (sin obras)': { ic:'🔍', desc:'⚡ Requiere técnico certificado SEC. Revisión general del sistema eléctrico del domicilio con informe de estado.', inc:['Revisión de tablero y automáticos','Prueba de enchufes e interruptores','Informe escrito del estado'], noinc:['Reparaciones (se cotizan aparte)'], dur:'1–2 hrs', mat:'Sin materiales' },
   'Apertura de emergencia (sin daño)': { ic:'🔑', desc:'Apertura de puerta cerrada sin llave disponible, sin daño a la cerradura.', inc:['Apertura sin daño a la puerta','Evaluación del estado de la cerradura'], noinc:['Apertura que requiera romper la cerradura','Cambio de cerradura posterior'], dur:'15–30 min', mat:'Sin materiales' },
   'Cambio de bombín / cilindro': { ic:'🗝️', desc:'Reemplazo del bombín o cilindro de la cerradura sin cambiar la caja completa.', inc:['Retiro del bombín antiguo','Instalación del nuevo','Entrega de llaves'], noinc:['Bombín incluido en el precio estimado'], dur:'30–45 min', mat:'$7.000 estimado' },
@@ -5882,7 +5884,7 @@ function pintarSec(sec) {
   const set = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
   set('sec-estado-icono', ui.icono);
   set('sec-estado-titulo', ui.titulo);
-  const detalle = sec.estado === 'ninguno' ? 'Sube tu certificado SEC para acceder a trabajos de gas y electricidad avanzada'
+  const detalle = sec.estado === 'ninguno' ? 'Sube tu certificado SEC para acceder a los trabajos de electricidad'
     : sec.estado === 'pendiente' ? 'Un agente de FixYa está revisando tu certificado (hasta 24 hrs hábiles)'
     : sec.estado === 'aprobado' ? 'Verificada por FixYa · Vence ' + _fechaSec(sec.vencimiento)
     : sec.estado === 'rechazado' ? 'Motivo: ' + (sec.motivo || 'no cumple los requisitos') + '. Sube uno nuevo.'

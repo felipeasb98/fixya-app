@@ -1051,7 +1051,8 @@ async function cargarTecnicos() {
             <td>${t.ratingPromedio?.toFixed(1) ?? '—'} (${t.totalRatings})</td>
             <td>${t.trabajosCompletados}</td>
             <td>${t.secVerificado ? '<span class="pill pill-green">Verificado</span>' : '<span class="pill pill-muted">No</span>'}</td>
-            <td>${t.cedula?.length ? `<button class="btn-ghost" onclick="verDocumentos('Cédula de identidad','${t.cedula.join(',')}')">Ver</button>` : '<span class="pill pill-muted">Sin foto</span>'}</td>
+            <td>${!t.cedula?.length ? '<span class="pill pill-muted">Sin foto</span>'
+              : (Session.perfil().esAdmin ? `<button class="btn-ghost" onclick="verDocumentos('Cédula de identidad','${t.cedula.join(',')}')">Ver</button>` : '<span class="pill pill-green">Registrada</span>')}</td>
             <td>${!t.cuentaRegistrada ? '<span class="pill pill-red">Sin cuenta</span>'
               : (Session.perfil().esAdmin ? `<button class="btn-ghost" onclick="verCuentaTecnico('${t.id}')">Ver datos</button>` : '<span class="pill pill-green">Registrada</span>')}</td>
           </tr>

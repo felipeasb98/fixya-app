@@ -365,7 +365,8 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
       </div>
       <div class="reg-field">
         <label class="reg-label">Fecha de nacimiento <span>*</span></label>
-        <input class="reg-input" id="ru-nac" type="date" oninput="regVal('ru-nac')">
+        <input class="reg-input" id="ru-nac" type="date" oninput="chkMayorEdad(this)">
+        <div class="reg-hint err" id="ru-nac-err">Debes ser mayor de edad</div>
       </div>
     </div>
     <div class="reg-field">
@@ -3698,13 +3699,20 @@ function validRut(rut) {
   return dv === expected;
 }
 
+// 18 años cumplidos, contados por calendario (el servidor lo vuelve a revisar)
+function esMayorDeEdad(fecha) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha || '')) return false;
+  const hoy = new Date();
+  const limite = (hoy.getFullYear() - 18) + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0');
+  return fecha <= limite;
+}
+
 function chkMayorEdad(el) {
   const errEl = document.getElementById(el.id + '-err');
-  if (!errEl || !el.value) return;
-  const birth = new Date(el.value);
-  const age = (new Date() - birth) / (365.25 * 24 * 3600 * 1000);
-  errEl.classList.toggle('show', age < 18);
-  el.classList.toggle('error', age < 18);
+  if (!errEl) return;
+  const menor = !!el.value && !esMayorDeEdad(el.value);
+  errEl.classList.toggle('show', menor);
+  el.classList.toggle('error', menor || !el.value);
 }
 
 function fmtCard(el) {
@@ -4454,13 +4462,16 @@ async function submitResetPassword() {
 
 // ── REGISTRO DE USUARIO ───────────────────────────────────────
 async function submitRegUser() {
-  const campos = ['ru-nombre','ru-rut','ru-tel','ru-email','ru-pass'];
+  const campos = ['ru-nombre','ru-rut','ru-nac','ru-tel','ru-email','ru-pass'];
   let ok = true;
   campos.forEach(id => {
     const el = document.getElementById(id);
     if (el && !el.value.trim()) { el.classList.add('error'); ok = false; }
   });
   if (!ok) { showError('Completa todos los campos obligatorios'); return; }
+
+  const nacimiento = document.getElementById('ru-nac')?.value;
+  if (!esMayorDeEdad(nacimiento)) { showError('Debes ser mayor de edad para registrarte'); return; }
 
   const pass  = document.getElementById('ru-pass')?.value;
   const pass2 = document.getElementById('ru-pass2')?.value;
@@ -4479,6 +4490,7 @@ async function submitRegUser() {
         password: pass,
         telefono: document.getElementById('ru-tel')?.value?.trim(),
         rut:      document.getElementById('ru-rut')?.value?.trim(),
+        fechaNacimiento: nacimiento,
       }),
     });
 
@@ -4499,7 +4511,7 @@ async function submitRegUser() {
 
 // ── REGISTRO DE TÉCNICO ───────────────────────────────────────
 async function submitRegTec() {
-  const campos = ['rt-nombre','rt-rut','rt-tel','rt-email','rt-pass','rt-banco','rt-tipo-cuenta','rt-ncuenta'];
+  const campos = ['rt-nombre','rt-rut','rt-nac','rt-tel','rt-email','rt-pass','rt-banco','rt-tipo-cuenta','rt-ncuenta'];
   let ok = true;
   campos.forEach(id => {
     const el = document.getElementById(id);
@@ -4510,6 +4522,9 @@ async function submitRegTec() {
     showError('Selecciona al menos un rubro'); return;
   }
   if (!ok) { showError('Completa todos los campos obligatorios'); return; }
+
+  const nacimiento = document.getElementById('rt-nac')?.value;
+  if (!esMayorDeEdad(nacimiento)) { showError('Debes ser mayor de edad para registrarte'); return; }
 
   const pass  = document.getElementById('rt-pass')?.value;
   const pass2 = document.getElementById('rt-pass2')?.value;
@@ -4536,6 +4551,7 @@ async function submitRegTec() {
         password:    pass,
         telefono:    document.getElementById('rt-tel')?.value?.trim(),
         rut:         document.getElementById('rt-rut')?.value?.trim(),
+        fechaNacimiento: nacimiento,
         // "Gas (SEC)" no es un rubro de la BD: el gas es parte de gasfitería (la
         // certificación SEC la aprueba soporte aparte).
         rubros:      typeof rubrosSel !== 'undefined' ? Array.from(new Set(Array.from(rubrosSel).map(r => r === 'gas' ? 'gasfiteria' : r))) : [],

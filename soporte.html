@@ -1030,11 +1030,33 @@ async function cargarCancelaciones() {
 }
 
 // ── Técnicos ─────────────────────────────────────
+let _tecnicos = [];
+
+// Fecha de nacimiento que declaró el técnico al registrarse, con su edad de hoy
+function textoNacimiento(fecha) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(fecha || '');
+  if (!m) return 'Sin fecha declarada';
+  const [, anio, mes, dia] = m;
+  const hoy = new Date();
+  const yaCumplio = hoy.getMonth() + 1 > Number(mes) || (hoy.getMonth() + 1 === Number(mes) && hoy.getDate() >= Number(dia));
+  return `${dia}-${mes}-${anio} · ${hoy.getFullYear() - Number(anio) - (yaCumplio ? 0 : 1)} años`;
+}
+
+// La cédula junto a lo que declaró el técnico, para compararlos antes de aprobar
+function verCedula(id) {
+  const t = _tecnicos.find(x => x.id === id);
+  if (!t) return;
+  const fila = (k, v) => `<div class="kv-row"><span class="k">${k}</span><span>${esc(v)}</span></div>`;
+  verDocumentos('Cédula de identidad', t.cedula.join(','),
+    `<div style="margin-bottom:12px;">${fila('Nombre', t.nombre)}${fila('RUT', t.rut)}${fila('Nacimiento', textoNacimiento(t.fechaNacimiento))}</div>`);
+}
+
 async function cargarTecnicos() {
   const el = document.getElementById('tecnicos-list');
   el.innerHTML = '<div class="loading-msg">Cargando…</div>';
   try {
     const { tecnicos } = await apiFetch('/soporte/tecnicos');
+    _tecnicos = tecnicos;
     if (!tecnicos.length) { el.innerHTML = '<div class="empty-msg">Sin técnicos registrados.</div>'; return; }
     el.innerHTML = `
       <div class="table-wrap"><table><thead><tr>
@@ -1052,7 +1074,7 @@ async function cargarTecnicos() {
             <td>${t.trabajosCompletados}</td>
             <td>${t.secVerificado ? '<span class="pill pill-green">Verificado</span>' : '<span class="pill pill-muted">No</span>'}</td>
             <td>${!t.cedula?.length ? '<span class="pill pill-muted">Sin foto</span>'
-              : (Session.perfil().esAdmin ? `<button class="btn-ghost" onclick="verDocumentos('Cédula de identidad','${t.cedula.join(',')}')">Ver</button>` : '<span class="pill pill-green">Registrada</span>')}</td>
+              : (Session.perfil().esAdmin ? `<button class="btn-ghost" onclick="verCedula('${t.id}')">Ver</button>` : '<span class="pill pill-green">Registrada</span>')}${Session.perfil().esAdmin ? `<br><span style="color:var(--muted);font-size:11px;white-space:nowrap;">${textoNacimiento(t.fechaNacimiento)}</span>` : ''}</td>
             <td>${!t.cuentaRegistrada ? '<span class="pill pill-red">Sin cuenta</span>'
               : (Session.perfil().esAdmin ? `<button class="btn-ghost" onclick="verCuentaTecnico('${t.id}')">Ver datos</button>` : '<span class="pill pill-green">Registrada</span>')}</td>
           </tr>
@@ -1075,8 +1097,8 @@ async function bajarDocumento(id) {
   return res.blob();
 }
 
-async function verDocumentos(titulo, ids) {
-  const cabecera = `<h3>${esc(titulo)} <button class="modal-close" onclick="cerrarModal()">✕</button></h3>`;
+async function verDocumentos(titulo, ids, datos = '') {
+  const cabecera = `<h3>${esc(titulo)} <button class="modal-close" onclick="cerrarModal()">✕</button></h3>` + datos;
   abrirModal(cabecera + '<div class="loading-msg">Cargando…</div>');
   try {
     const archivos = await Promise.all(ids.split(',').map(bajarDocumento));

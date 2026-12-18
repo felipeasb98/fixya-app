@@ -3797,14 +3797,41 @@ async function _leerDocRegistro(file, cual) {
   });
 }
 
+// En el teléfono la cédula se puede fotografiar en el momento o sacar de la galería:
+// algunos Android no ofrecen la cámara en el selector de archivos
 function elegirDocRegistro(cual) {
+  const esMobil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (cual !== 'cedula' || !esMobil) return _abrirDocRegistro(cual, false);
+  if (document.getElementById('modal-cedula')) return;
+  const overlay = document.createElement('div');
+  overlay.id = 'modal-cedula';
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:3000;display:flex;align-items:flex-end;justify-content:center;';
+  overlay.innerHTML =
+    '<div role="dialog" aria-modal="true" style="background:var(--card);border-radius:20px 20px 0 0;padding:24px 20px 36px;width:100%;max-width:420px;">' +
+    '<div style="width:36px;height:4px;background:rgba(255,255,255,.15);border-radius:99px;margin:0 auto 18px;"></div>' +
+    '<div style="font-size:17px;font-weight:800;margin-bottom:8px;">Foto de tu cédula</div>' +
+    '<div style="font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:18px;">Una foto de cada lado. Que la cédula llene la foto y se vea nítida, sin reflejos.</div>' +
+    '<button type="button" data-camara class="btn btn-g" style="margin-bottom:8px;">📷 Tomar foto</button>' +
+    '<button type="button" data-galeria class="btn btn-ghost" style="margin-bottom:8px;">🖼️ Elegir de la galería</button>' +
+    '<button type="button" data-no class="btn btn-ghost">Volver</button>' +
+    '</div>';
+  // El selector se abre dentro del mismo toque del botón
+  const elegir = (conCamara) => { overlay.remove(); _abrirDocRegistro(cual, conCamara); };
+  overlay.querySelector('[data-camara]').onclick = () => elegir(true);
+  overlay.querySelector('[data-galeria]').onclick = () => elegir(false);
+  overlay.querySelector('[data-no]').onclick = () => overlay.remove();
+  document.body.appendChild(overlay);
+}
+
+function _abrirDocRegistro(cual, conCamara) {
   const viejo = document.getElementById('rt-doc-input');
   if (viejo) viejo.remove();
   const input = document.createElement('input');
   input.type = 'file';
   input.id = 'rt-doc-input';
   input.accept = cual === 'cedula' ? 'image/*' : 'image/*,application/pdf';
-  input.multiple = cual === 'cedula';
+  input.multiple = cual === 'cedula' && !conCamara; // la cámara entrega una a la vez
+  if (conCamara) input.setAttribute('capture', 'environment');
   input.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;width:1px;height:1px;';
   document.body.appendChild(input);
 

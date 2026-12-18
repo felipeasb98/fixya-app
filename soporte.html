@@ -1043,12 +1043,131 @@ function textoNacimiento(fecha) {
 }
 
 // La cédula junto a lo que declaró el técnico, para compararlos antes de aprobar
-function verCedula(id) {
+async function verCedula(id) {
   const t = _tecnicos.find(x => x.id === id);
   if (!t) return;
   const fila = (k, v) => `<div class="kv-row"><span class="k">${k}</span><span>${esc(v)}</span></div>`;
-  verDocumentos('Cédula de identidad', t.cedula.join(','),
-    `<div style="margin-bottom:12px;">${fila('Nombre', t.nombre)}${fila('RUT', t.rut)}${fila('Nacimiento', textoNacimiento(t.fechaNacimiento))}</div>`);
+  const archivos = await verDocumentos('Cédula de identidad', t.cedula.join(','),
+    `<div style="margin-bottom:12px;">${fila('Nombre', t.nombre)}${fila('RUT', t.rut)}${fila('Nacimiento', textoNacimiento(t.fechaNacimiento))}
+      <div id="qr-revision" data-tecnico="${esc(t.id)}" style="margin-top:8px;font-size:13px;">Leyendo el código QR…</div></div>`);
+  // Si ya se cerró la ventana o se abrió otra cédula, no hay dónde escribir
+  const destino = () => document.querySelector('#qr-revision[data-tecnico="' + t.id + '"]');
+  if (!destino()) return;
+  const resultado = archivos ? await revisarCedula(t, archivos) : '';
+  if (destino()) destino().innerHTML = resultado;
+}
+
+// ── Lectura del QR de la cédula ──
+// Se lee en este navegador: la imagen no se envía a ningún otro servicio. El lector
+// va con versión fija y huella: si el archivo cambiara, el navegador no lo ejecuta.
+const JSQR_URL = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+const JSQR_HUELLA = 'sha256-vEDIoVGWI2sjFNsIVvcsoLSZgM1UE7jIUqc0n1/uCFk=';
+let _cargandoJsQR = null;
+function cargarJsQR() {
+  if (window.jsQR) return Promise.resolve();
+  return _cargandoJsQR || (_cargandoJsQR = new Promise((ok, err) => {
+    const s = document.createElement('script');
+    s.src = JSQR_URL; s.integrity = JSQR_HUELLA; s.crossOrigin = 'anonymous';
+    s.onload = () => ok();
+    s.onerror = () => { _cargandoJsQR = null; s.remove(); err(new Error('No se pudo cargar el lector de QR')); };
+    document.head.appendChild(s);
+  }));
+}
+
+// El QR ocupa poco dentro de la foto: si no aparece en la imagen entera, se busca
+// en recortes ampliados. Devuelve su texto o null.
+async function leerQR(archivo) {
+  const img = await createImageBitmap(archivo);
+  const W = img.width, H = img.height;
+  const recortes = [[0, 0, W, H, Math.min(W, 1600)], [0, 0, W, H, Math.min(W, 1000)]];
+  const pasos = (total, lado) => { const p = []; for (let i = 0; i < total - lado; i += lado / 2) p.push(Math.round(i)); p.push(total - lado); return p; };
+  for (const parte of [0.6, 0.35]) {
+    const w = Math.round(W * parte), h = Math.round(H * parte);
+    for (const y of pasos(H, h)) for (const x of pasos(W, w)) recortes.push([x, y, w, h, Math.min(w * 2, 1000)]);
+  }
+  const lienzo = document.createElement('canvas');
+  const ctx = lienzo.getContext('2d', { willReadFrequently: true });
+  // Entre un recorte y otro se suelta el hilo para que la ventana no se congele
+  const ceder = () => new Promise(seguir => { const c = new MessageChannel(); c.port1.onmessage = () => seguir(); c.port2.postMessage(0); });
+  for (const [x, y, w, h, ancho] of recortes) {
+    lienzo.width = ancho; lienzo.height = Math.max(1, Math.round(h * ancho / w));
+    ctx.drawImage(img, x, y, w, h, 0, 0, lienzo.width, lienzo.height);
+    const px = ctx.getImageData(0, 0, lienzo.width, lienzo.height);
+    const hallado = window.jsQR(px.data, px.width, px.height, { inversionAttempts: 'dontInvert' });
+    if (hallado && hallado.data) return hallado.data;
+    await ceder();
+  }
+  return null;
+}
+
+// Dígito verificador de la zona de lectura de documentos (norma OACI 9303)
+function digitoMRZ(texto) {
+  return [...texto].reduce((suma, c, i) => suma + (c === '<' ? 0 : parseInt(c, 36)) * [7, 3, 1][i % 3], 0) % 10;
+}
+
+// El QR de la cédula es un enlace al Registro Civil con el RUN y un "mrz": número de
+// documento, nacimiento y vencimiento, cada uno seguido de su dígito verificador
+function datosQRCedula(texto) {
+  let url;
+  try { url = new URL(texto); } catch { return null; }
+  const campos = new Map([...url.searchParams].map(([k, v]) => [k.toLowerCase(), v]));
+  const mrz = (campos.get('mrz') || '').toUpperCase();
+  const fecha = (desde) => {
+    const d = mrz.slice(desde, desde + 6);
+    return /^\d{6}$/.test(d) && String(digitoMRZ(d)) === mrz[desde + 6] ? d : null;
+  };
+  return {
+    oficial: /(^|\.)registrocivil\.cl$/.test(url.hostname),
+    run: campos.get('run') || null,
+    nacimiento: fecha(10),
+    vence: fecha(17),
+  };
+}
+
+// Compara lo que declaró el técnico con lo que trae el QR. Devuelve el HTML del resultado.
+async function revisarCedula(t, archivos) {
+  const linea = (color, icono, texto) => `<div style="color:var(--${color});">${icono} ${esc(texto)}</div>`;
+  const bien = (x) => linea('accent', '✓', x), mal = (x) => linea('red', '✗', x), duda = (x) => linea('yellow', '⚠', x);
+  let texto = null;
+  try {
+    await cargarJsQR();
+    for (const a of archivos) {
+      if (!a.type.startsWith('image/')) continue;
+      texto = await leerQR(a).catch(() => null);
+      if (texto) break;
+    }
+  } catch (e) {
+    return duda(e.message + '. Compara los datos a ojo.');
+  }
+  if (!texto) {
+    return duda('No se pudo leer el código QR. Compara los datos a ojo.')
+      + (archivos.length < 2 ? duda('Hay un solo archivo: puede faltar el reverso.') : '');
+  }
+  const d = datosQRCedula(texto);
+  if (!d || (!d.run && !d.nacimiento)) return duda('El código QR leído no tiene el formato esperado de una cédula. Compara los datos a ojo.');
+
+  const soloRut = (s) => String(s || '').replace(/[^0-9kK]/g, '').toUpperCase();
+  const aIso = (aammdd, siglo) => `${siglo}${aammdd.slice(0, 2)}-${aammdd.slice(2, 4)}-${aammdd.slice(4, 6)}`;
+  const hoy = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
+  const lineas = [];
+  if (!d.oficial) lineas.push(mal('El QR no apunta al Registro Civil: revisa la foto con cuidado'));
+  if (!d.run) lineas.push(duda('El QR no trae el RUT'));
+  else lineas.push(soloRut(d.run) === soloRut(t.rut) ? bien('El RUT coincide') : mal('El RUT no coincide: la cédula dice ' + d.run));
+  if (!d.nacimiento) lineas.push(duda('No se pudo leer la fecha de nacimiento del QR'));
+  else {
+    const enCedula = aIso(d.nacimiento, Number(d.nacimiento.slice(0, 2)) > Number(hoy.slice(2, 4)) ? '19' : '20');
+    const declarada = String(t.fechaNacimiento || '').slice(0, 10);
+    if (!declarada) lineas.push(duda('No declaró fecha; la cédula dice ' + textoNacimiento(enCedula)));
+    else lineas.push(declarada === enCedula ? bien('La fecha de nacimiento coincide')
+      : mal('La fecha de nacimiento no coincide: la cédula dice ' + textoNacimiento(enCedula)));
+    if (enCedula > `${Number(hoy.slice(0, 4)) - 18}${hoy.slice(4)}`) lineas.push(mal('Según la cédula es menor de edad'));
+  }
+  if (d.vence) {
+    const vence = aIso(d.vence, '20');
+    const dia = vence.split('-').reverse().join('-');
+    lineas.push(vence < hoy ? mal('Cédula vencida el ' + dia) : bien('No está vencida: vence el ' + dia));
+  }
+  return lineas.join('') + '<div style="color:var(--muted);font-size:11px;margin-top:4px;">No comprueba que la foto sea auténtica ni que sea de esta persona.</div>';
 }
 
 async function cargarTecnicos() {
@@ -1111,6 +1230,7 @@ async function verDocumentos(titulo, ids, datos = '') {
         : `<img src="${u}" style="max-width:100%;max-height:60vh;border-radius:6px;">`;
       return `<div style="margin-bottom:12px;">${vista}<br><a href="${u}" target="_blank" rel="noopener" style="color:var(--accent);">Abrir en grande</a></div>`;
     }).join(''));
+    return archivos;
   } catch (e) {
     abrirModal(cabecera + `<div class="empty-msg">${esc(e.message)}</div>`);
   }

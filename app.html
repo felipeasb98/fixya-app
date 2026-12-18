@@ -507,7 +507,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
       <div class="upload-box" id="rt-cedula-box" onclick="elegirDocRegistro('cedula')">
         <div style="font-size:24px;margin-bottom:6px;">📷</div>
         <div style="font-size:13px;font-weight:600;">Subir foto de cédula</div>
-        <div style="font-size:11px;color:var(--muted);margin-top:3px;">Ambos lados · JPG o PDF · Máx 5MB</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:3px;">Una foto de cada lado · JPG o PNG · El código QR debe verse nítido</div>
       </div>
       <div id="rt-cedula-status" style="display:none;font-size:12px;color:var(--accent);margin-top:6px;"></div>
     </div>
@@ -3773,18 +3773,20 @@ function pintarDocsRegistro() {
     if (!status) return;
     status.style.display = n ? 'block' : 'none';
     status.textContent = !n ? '' : cual === 'sec' ? '✓ Certificado SEC cargado'
-      : n > 1 ? '✓ Cédula cargada (2 archivos)'
-      : '✓ Cédula cargada (1 archivo). Si falta el otro lado, toca de nuevo.';
+      : n > 1 ? '✓ Cédula cargada (los dos lados)'
+      : '✓ 1 lado cargado. Falta el otro: toca de nuevo.';
   });
 }
 
-// PDF tal cual; las fotos se comprimen. Devuelve el contenido en base64
-async function _leerDocRegistro(file) {
+// PDF tal cual (solo certificado SEC); las fotos se comprimen. Devuelve el contenido en base64
+async function _leerDocRegistro(file, cual) {
   let blob = file;
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+    if (cual === 'cedula') throw new Error('La cédula debe ser una foto (JPG o PNG), no un PDF');
     if (file.size > 5 * 1024 * 1024) throw new Error('El PDF pesa más de 5 MB');
   } else {
-    blob = await comprimirImagen(file, 1600); // debe poder leerse el documento
+    // La cédula va más grande: soporte lee su código QR desde la foto
+    blob = await comprimirImagen(file, cual === 'cedula' ? 2000 : 1600);
     if (!blob) throw new Error('No se pudo leer la imagen. Prueba con otra foto (JPG o PNG)');
   }
   return new Promise((ok, err) => {
@@ -3801,7 +3803,7 @@ function elegirDocRegistro(cual) {
   const input = document.createElement('input');
   input.type = 'file';
   input.id = 'rt-doc-input';
-  input.accept = 'image/*,application/pdf';
+  input.accept = cual === 'cedula' ? 'image/*' : 'image/*,application/pdf';
   input.multiple = cual === 'cedula';
   input.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;width:1px;height:1px;';
   document.body.appendChild(input);
@@ -3816,7 +3818,7 @@ function elegirDocRegistro(cual) {
     _regDocsCargando++;
     try {
       const nuevos = [];
-      for (const f of files.slice(0, max)) nuevos.push(await _leerDocRegistro(f));
+      for (const f of files.slice(0, max)) nuevos.push(await _leerDocRegistro(f, cual));
       // El otro lado de la cédula se puede agregar después; si ya no cabe, se reemplaza
       const antes = _regDocs[cual];
       _regDocs[cual] = antes.length + nuevos.length <= max ? antes.concat(nuevos) : nuevos;
@@ -4531,7 +4533,8 @@ async function submitRegTec() {
   if (pass !== pass2) { showError('Las contraseñas no coinciden'); return; }
 
   if (_regDocsCargando) { showError('Espera a que terminen de cargar los documentos'); return; }
-  if (!_regDocs.cedula.length) { showError('Sube la foto de tu cédula de identidad'); return; }
+  if (_regDocs.cedula.length < 2) { showError('Sube las fotos de los dos lados de tu cédula'); return; }
+  if (_regDocs.cedula[0] === _regDocs.cedula[1]) { showError('Subiste la misma foto dos veces: falta el otro lado de la cédula'); return; }
   // El certificado solo va si el rubro lo pide (el campo está a la vista)
   const conSec = _regDocs.sec.length && (rubrosSel.has('gas') || rubrosSel.has('electricidad'));
   const secVence = document.getElementById('rt-sec-vence')?.value || '';

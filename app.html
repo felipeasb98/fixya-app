@@ -1191,6 +1191,20 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
 </div>
 </div>
 
+<!-- CLIENTE — NOTIFICACIONES (las guarda el servidor; se leen al abrir la pantalla) -->
+<div class="screen" id="s-cli-notif">
+<div class="status"><span>9:41</span><span>🔔 Notificaciones</span><span>📶</span></div>
+<div class="topbar"><div class="back-btn" onclick="back()">←</div><div class="topbar-title">Notificaciones</div></div>
+<div class="wrap">
+  <div id="cli-notif-lista">
+    <div id="cli-notif-empty" style="text-align:center;padding:40px 20px;color:var(--muted);">
+      <div style="font-size:32px;margin-bottom:10px;">🔔</div>
+      <div id="cli-notif-empty-txt" style="font-size:13px;">Sin notificaciones</div>
+    </div>
+  </div>
+</div>
+</div>
+
 <!-- ════════════════════════════════════════════
      CLIENTE — HOME
 ════════════════════════════════════════════ -->
@@ -1205,7 +1219,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
       </div>
       <div style="font-size:12px;color:var(--muted);">¿Qué necesitas reparar hoy?</div>
     </div>
-    <div style="font-size:26px;cursor:pointer;">🔔</div>
+    <div style="position:relative;cursor:pointer;" onclick="go('cli-notif')"><div style="font-size:26px;">🔔</div><div id="cli-notif-badge" style="position:absolute;top:-3px;right:-4px;min-width:14px;height:14px;padding:0 3px;box-sizing:border-box;background:var(--red);border-radius:99px;font-size:9px;font-weight:700;display:none;align-items:center;justify-content:center;">0</div></div>
   </div>
 
   <!-- RUBROS MVP -->
@@ -2711,6 +2725,8 @@ function go(id) {
   // Timers
   if (fullId === 's-cli-home') setTimeout(actualizarCardSolActiva, 50);
   if (fullId === 's-cli-historial') setTimeout(cargarHistorial, 50);  if (fullId === 's-cli-home') setTimeout(actualizarCardSolActiva, 50);
+  if (fullId === 's-cli-home') setTimeout(() => { if (typeof actualizarBadgeNotifCli === 'function') actualizarBadgeNotifCli(); }, 50);
+  if (fullId === 's-cli-notif') setTimeout(() => { if (typeof cargarNotifsCli === 'function') cargarNotifsCli(); }, 50);
   if (fullId === 's-cli-perfil') setTimeout(() => { if (typeof revisarAdicionalPendiente === 'function') revisarAdicionalPendiente(); }, 50);
   if (fullId === 's-cli-perfil') setTimeout(() => { if (typeof pintarMetodoPago === 'function') pintarMetodoPago(); }, 50);
   if (fullId === 's-tec-mod-tarifa') setTimeout(() => { if (typeof poblarTecModTarifa === 'function') poblarTecModTarifa(); }, 50);
@@ -6585,6 +6601,11 @@ function conectarSocketCliente() {
       if (typeof actualizarCardSolActiva === 'function') actualizarCardSolActiva();
     });
 
+    // Cualquier aviso del servidor actualiza la campana (o la lista, si está abierta)
+    if (typeof socket.onAny === 'function') {
+      socket.onAny((evento) => { if (String(evento).startsWith('notif:')) refrescarNotifsCli(); });
+    }
+
     socket.on('connect_error', async (err) => {
       console.warn('[FixYa] Error socket cliente:', err.message);
       const esTokenError = err.message && (
@@ -6644,7 +6665,6 @@ function conectarSocketCliente() {
     // El técnico está en la puerta y no encuentra a nadie
     socket.on('notif:cliente_ausente', (data) => {
       showError((data && data.cuerpo) || 'Tu técnico está en la puerta.');
-      agregarNotif('cli', { icono: '🚪', color: 'var(--accent2)', titulo: 'Tu técnico está en la puerta', desc: 'Recíbelo antes de que se retire' });
       activarSolicitud(data?.solicitudId);
       verPagoPendiente(); // abre y actualiza la pantalla de seguimiento
     });
@@ -6657,7 +6677,6 @@ function conectarSocketCliente() {
     // No se pagó a tiempo: el técnico quedó libre y hay que elegir de nuevo
     socket.on('notif:plazo_pago_vencido', (data) => {
       showError(data?.cuerpo || 'Se venció el plazo para pagar. Elige de nuevo un técnico.');
-      agregarNotif('cli', { icono: '⏳', color: 'var(--accent2)', titulo: 'Se venció el plazo para pagar', desc: 'Elige de nuevo un técnico' });
       if (getSolicitudActiva().id === data?.solicitudId) {
         document.getElementById('pago-modal')?.remove();
         soltarTecnico();
@@ -8015,6 +8034,81 @@ function _timeAgo(ts) {
   if (diff < 3600) return 'Hace ' + Math.floor(diff/60) + ' min';
   if (diff < 86400) return 'Hace ' + Math.floor(diff/3600) + ' hrs';
   return 'Hace ' + Math.floor(diff/86400) + ' dias';
+}
+
+// ── Notificaciones del cliente (campana del inicio) ───────────
+// A diferencia de las del técnico, las lee del servidor: así también están las que
+// llegaron con la app cerrada, y la lista es la misma en cualquier teléfono.
+function _colorNotifCli(tipo) {
+  if (tipo === 'trabajo_cancelado') return 'var(--red)';
+  if (['confirmar_trabajo', 'mod_tarifa', 'cliente_ausente', 'plazo_pago_vencido'].includes(tipo)) return 'var(--accent2)';
+  if (['pago_devuelto', 'reembolso_actualizado', 'disputa_resuelta', 'confirmacion_automatica'].includes(tipo)) return 'var(--purple)';
+  if (['nuevo_postulante', 'soporte_respuesta'].includes(tipo)) return 'var(--blue)';
+  return 'var(--accent)';
+}
+
+function _ponerBadgeNotifCli(cantidad) {
+  const badge = document.getElementById('cli-notif-badge');
+  if (!badge) return;
+  badge.textContent = cantidad > 9 ? '9+' : cantidad;
+  badge.style.display = cantidad > 0 ? 'flex' : 'none';
+}
+
+function _pintarNotifsCli(lista, textoVacio) {
+  const cont = document.getElementById('cli-notif-lista');
+  const vacio = document.getElementById('cli-notif-empty');
+  const txt = document.getElementById('cli-notif-empty-txt');
+  if (!cont) return;
+  cont.querySelectorAll('.notif').forEach(n => n.remove());
+  if (!lista.length) {
+    if (txt) txt.textContent = textoVacio || 'Sin notificaciones';
+    if (vacio) vacio.style.display = '';
+    return;
+  }
+  if (vacio) vacio.style.display = 'none';
+  lista.forEach(n => {
+    const div = document.createElement('div');
+    div.className = 'notif';
+    // Las que no había visto se destacan (al abrir la pantalla pasan a leídas)
+    if (!n.leida) div.style.borderColor = 'rgba(0,229,160,.4)';
+    div.innerHTML = '<div class="notif-dot" style="background:' + _colorNotifCli(n.tipo) + ';"></div>' +
+      '<div><div style="font-size:13px;font-weight:700;margin-bottom:2px;">' + _escHtml(n.titulo || '') + '</div>' +
+      (n.cuerpo ? '<div style="font-size:12px;color:var(--muted);">' + _escHtml(n.cuerpo) + '</div>' : '') +
+      '<div style="font-size:10px;color:var(--muted);margin-top:3px;">' + _timeAgo(new Date(n.createdAt).getTime()) + '</div></div>';
+    cont.appendChild(div);
+  });
+}
+
+async function cargarNotifsCli() {
+  if (!Session.token()) return;
+  try {
+    const r = await apiFetch('/notificaciones?limit=30');
+    _pintarNotifsCli(r.notificaciones || []);
+    if ((r.noLeidas || 0) > 0 && document.querySelector('#s-cli-notif.active')) {
+      await apiFetch('/notificaciones/leer-todas', { method: 'PATCH' });
+    }
+    _ponerBadgeNotifCli(0);
+  } catch (e) {
+    // Sin conexión: se deja lo que ya había en pantalla
+    if (!document.querySelector('#cli-notif-lista .notif')) _pintarNotifsCli([], 'No se pudieron cargar las notificaciones. Vuelve a intentarlo.');
+  }
+}
+
+async function actualizarBadgeNotifCli() {
+  if (!Session.token()) return;
+  try {
+    const r = await apiFetch('/notificaciones?limit=1');
+    _ponerBadgeNotifCli(r.noLeidas || 0);
+  } catch {}
+}
+
+// Un aviso en vivo: el servidor lo guarda justo después de mandarlo, así que se espera un poco
+function refrescarNotifsCli() {
+  clearTimeout(window._tNotifCli);
+  window._tNotifCli = setTimeout(() => {
+    if (document.querySelector('#s-cli-notif.active')) cargarNotifsCli();
+    else actualizarBadgeNotifCli();
+  }, 1500);
 }
 
 // Cargar notificaciones guardadas al navegar a pantalla de notifs

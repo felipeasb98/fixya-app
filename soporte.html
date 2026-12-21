@@ -1052,9 +1052,10 @@ async function verCedula(id) {
       <div id="qr-revision" data-tecnico="${esc(t.id)}" style="margin-top:8px;font-size:13px;">Leyendo el código QR…</div></div>`);
   // Si ya se cerró la ventana o se abrió otra cédula, no hay dónde escribir
   const destino = () => document.querySelector('#qr-revision[data-tecnico="' + t.id + '"]');
-  if (!destino()) return;
-  const resultado = archivos ? await revisarCedula(t, archivos) : '';
-  if (destino()) destino().innerHTML = resultado;
+  if (!destino() || !archivos) return;
+  const res = await analizarCedula(t, archivos);
+  if (!t.activo) registrarRevision(t, res); // la lista queda con el mismo veredicto
+  if (destino()) destino().innerHTML = pintarRevision(res);
 }
 
 // ── Lectura del QR de la cédula ──
@@ -1124,10 +1125,13 @@ function datosQRCedula(texto) {
   };
 }
 
-// Compara lo que declaró el técnico con lo que trae el QR. Devuelve el HTML del resultado.
-async function revisarCedula(t, archivos) {
-  const linea = (color, icono, texto) => `<div style="color:var(--${color});">${icono} ${esc(texto)}</div>`;
-  const bien = (x) => linea('accent', '✓', x), mal = (x) => linea('red', '✗', x), duda = (x) => linea('yellow', '⚠', x);
+// Compara lo que declaró el técnico con lo que trae el QR. Devuelve las líneas del resultado,
+// cada una { nivel: 'bien' | 'mal' | 'duda', clave, texto }; `pie` pide la advertencia final y
+// `repetible` marca un fallo del lector (no de la foto), que no conviene recordar.
+async function analizarCedula(t, archivos) {
+  const bien = (clave, texto) => ({ nivel: 'bien', clave, texto });
+  const mal = (clave, texto) => ({ nivel: 'mal', clave, texto });
+  const duda = (clave, texto) => ({ nivel: 'duda', clave, texto });
   let texto = null;
   try {
     await cargarJsQR();
@@ -1137,37 +1141,124 @@ async function revisarCedula(t, archivos) {
       if (texto) break;
     }
   } catch (e) {
-    return duda(e.message + '. Compara los datos a ojo.');
+    return { lineas: [duda('lector', e.message + '. Compara los datos a ojo.')], pie: false, repetible: true };
   }
   if (!texto) {
-    return duda('No se pudo leer el código QR. Compara los datos a ojo.')
-      + (archivos.length < 2 ? duda('Hay un solo archivo: puede faltar el reverso.') : '');
+    const lineas = [duda('qr', 'No se pudo leer el código QR. Compara los datos a ojo.')];
+    if (archivos.length < 2) lineas.push(duda('archivos', 'Hay un solo archivo: puede faltar el reverso.'));
+    return { lineas, pie: false };
   }
   const d = datosQRCedula(texto);
-  if (!d || (!d.run && !d.nacimiento)) return duda('El código QR leído no tiene el formato esperado de una cédula. Compara los datos a ojo.');
+  if (!d || (!d.run && !d.nacimiento)) return { lineas: [duda('formato', 'El código QR leído no tiene el formato esperado de una cédula. Compara los datos a ojo.')], pie: false };
 
   const soloRut = (s) => String(s || '').replace(/[^0-9kK]/g, '').toUpperCase();
   const aIso = (aammdd, siglo) => `${siglo}${aammdd.slice(0, 2)}-${aammdd.slice(2, 4)}-${aammdd.slice(4, 6)}`;
   const hoy = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
   const lineas = [];
-  if (!d.oficial) lineas.push(mal('El QR no apunta al Registro Civil: revisa la foto con cuidado'));
-  if (!d.run) lineas.push(duda('El QR no trae el RUT'));
-  else lineas.push(soloRut(d.run) === soloRut(t.rut) ? bien('El RUT coincide') : mal('El RUT no coincide: la cédula dice ' + d.run));
-  if (!d.nacimiento) lineas.push(duda('No se pudo leer la fecha de nacimiento del QR'));
+  if (!d.oficial) lineas.push(mal('qr', 'El QR no apunta al Registro Civil: revisa la foto con cuidado'));
+  if (!d.run) lineas.push(duda('rut', 'El QR no trae el RUT'));
+  else lineas.push(soloRut(d.run) === soloRut(t.rut) ? bien('rut', 'El RUT coincide') : mal('rut', 'El RUT no coincide: la cédula dice ' + d.run));
+  if (!d.nacimiento) lineas.push(duda('nacimiento', 'No se pudo leer la fecha de nacimiento del QR'));
   else {
     const enCedula = aIso(d.nacimiento, Number(d.nacimiento.slice(0, 2)) > Number(hoy.slice(2, 4)) ? '19' : '20');
     const declarada = String(t.fechaNacimiento || '').slice(0, 10);
-    if (!declarada) lineas.push(duda('No declaró fecha; la cédula dice ' + textoNacimiento(enCedula)));
-    else lineas.push(declarada === enCedula ? bien('La fecha de nacimiento coincide')
-      : mal('La fecha de nacimiento no coincide: la cédula dice ' + textoNacimiento(enCedula)));
-    if (enCedula > `${Number(hoy.slice(0, 4)) - 18}${hoy.slice(4)}`) lineas.push(mal('Según la cédula es menor de edad'));
+    if (!declarada) lineas.push(duda('nacimiento', 'No declaró fecha; la cédula dice ' + textoNacimiento(enCedula)));
+    else lineas.push(declarada === enCedula ? bien('nacimiento', 'La fecha de nacimiento coincide')
+      : mal('nacimiento', 'La fecha de nacimiento no coincide: la cédula dice ' + textoNacimiento(enCedula)));
+    if (enCedula > `${Number(hoy.slice(0, 4)) - 18}${hoy.slice(4)}`) lineas.push(mal('menor', 'Según la cédula es menor de edad'));
   }
   if (d.vence) {
     const vence = aIso(d.vence, '20');
     const dia = vence.split('-').reverse().join('-');
-    lineas.push(vence < hoy ? mal('Cédula vencida el ' + dia) : bien('No está vencida: vence el ' + dia));
+    lineas.push(vence < hoy ? mal('vencida', 'Cédula vencida el ' + dia) : bien('vigencia', 'No está vencida: vence el ' + dia));
   }
-  return lineas.join('') + '<div style="color:var(--muted);font-size:11px;margin-top:4px;">No comprueba que la foto sea auténtica ni que sea de esta persona.</div>';
+  return { lineas, pie: true };
+}
+
+// El resultado de analizarCedula como HTML, para la ventana de la cédula
+function pintarRevision(res) {
+  const marca = { bien: ['accent', '✓'], mal: ['red', '✗'], duda: ['yellow', '⚠'] };
+  return res.lineas.map(l => `<div style="color:var(--${marca[l.nivel][0]});">${marca[l.nivel][1]} ${esc(l.texto)}</div>`).join('')
+    + (res.pie ? '<div style="color:var(--muted);font-size:11px;margin-top:4px;">No comprueba que la foto sea auténtica ni que sea de esta persona.</div>' : '');
+}
+
+async function revisarCedula(t, archivos) {
+  return pintarRevision(await analizarCedula(t, archivos));
+}
+
+// ── Veredicto en la lista de técnicos ──
+// Para decidir sin abrir la cédula: se compara en segundo plano a los técnicos que esperan
+// aprobación. Solo se recuerda el veredicto (sin ningún dato de la cédula), un día.
+const FALLA_CEDULA = { rut: 'RUT', nacimiento: 'fecha de nacimiento', menor: 'menor de edad', vencida: 'cédula vencida', qr: 'QR que no es del Registro Civil' };
+
+function veredictoCedula(res) {
+  const malos = res.lineas.filter(l => l.nivel === 'mal');
+  if (malos.length) return { estado: 'mal', texto: 'Datos erróneos: ' + [...new Set(malos.map(l => FALLA_CEDULA[l.clave] || l.clave))].join(', ') };
+  const bien = (clave) => res.lineas.some(l => l.nivel === 'bien' && l.clave === clave);
+  return bien('rut') && bien('nacimiento') ? { estado: 'ok', texto: 'Datos correctos' } : { estado: 'duda', texto: 'No se pudo comprobar' };
+}
+
+const VEREDICTOS_CLAVE = 'soporte_veredictos_cedula';
+const hoyChile = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+// Huella corta de un texto (no es criptográfica): evita guardar el RUT ni la fecha en el navegador
+function huella(texto) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+}
+const claveVeredicto = (t) => hoyChile() + '|' + huella([t.id, t.rut, String(t.fechaNacimiento || '').slice(0, 10), (t.cedula || []).join(',')].join('|'));
+function veredictosGuardados() {
+  try { return JSON.parse(localStorage.getItem(VEREDICTOS_CLAVE)) || {}; } catch { return {}; }
+}
+function guardarVeredicto(t, v) {
+  const sobreviven = Object.fromEntries(Object.entries(veredictosGuardados()).filter(([k]) => k.startsWith(hoyChile() + '|')));
+  sobreviven[claveVeredicto(t)] = v;
+  try { localStorage.setItem(VEREDICTOS_CLAVE, JSON.stringify(sobreviven)); } catch {}
+}
+
+// Escribe el veredicto en la lista (null = revisando). Si la lista no está en pantalla, no hace nada.
+function ponerVeredicto(id, v) {
+  const el = document.getElementById('rev-' + id);
+  if (!el) return false;
+  if (!v) { el.className = 'pill pill-muted'; el.textContent = 'Revisando…'; return true; }
+  el.className = 'pill ' + { ok: 'pill-green', mal: 'pill-red', duda: 'pill-yellow' }[v.estado];
+  el.textContent = { ok: '✓ ', mal: '✗ ', duda: '⚠ ' }[v.estado] + v.texto;
+  return true;
+}
+
+// Recuerda el resultado de una revisión (también la de la ventana de la cédula) y lo muestra
+function registrarRevision(t, res) {
+  const v = veredictoCedula(res);
+  if (!res.repetible) guardarVeredicto(t, v);
+  ponerVeredicto(t.id, v);
+}
+
+let _generacionRevision = 0;
+async function revisarCedulasPendientes() {
+  if (!Session.perfil().esAdmin) return;
+  const generacion = ++_generacionRevision;
+  const pendientes = _tecnicos.filter(t => t.cedula?.length && !t.activo);
+  const guardados = veredictosGuardados();
+  const porRevisar = [];
+  for (const t of pendientes) {
+    const v = guardados[claveVeredicto(t)];
+    ponerVeredicto(t.id, v || null);
+    if (!v) porRevisar.push(t);
+  }
+  // De uno en uno: cada revisión baja las dos fotos y las lee
+  for (const t of porRevisar) {
+    if (generacion !== _generacionRevision || !document.getElementById('rev-' + t.id)) return;
+    try {
+      registrarRevision(t, await analizarCedula(t, await Promise.all(t.cedula.map(bajarDocumento))));
+    } catch {
+      ponerVeredicto(t.id, { estado: 'duda', texto: 'No se pudo revisar' });
+    }
+  }
 }
 
 async function cargarTecnicos() {
@@ -1193,13 +1284,14 @@ async function cargarTecnicos() {
             <td>${t.trabajosCompletados}</td>
             <td>${t.secVerificado ? '<span class="pill pill-green">Verificado</span>' : '<span class="pill pill-muted">No</span>'}</td>
             <td>${!t.cedula?.length ? '<span class="pill pill-muted">Sin foto</span>'
-              : (Session.perfil().esAdmin ? `<button class="btn-ghost" onclick="verCedula('${t.id}')">Ver</button>` : '<span class="pill pill-green">Registrada</span>')}${Session.perfil().esAdmin ? `<br><span style="color:var(--muted);font-size:11px;white-space:nowrap;">${textoNacimiento(t.fechaNacimiento)}</span>` : ''}</td>
+              : (Session.perfil().esAdmin ? `<button class="btn-ghost" onclick="verCedula('${t.id}')">Ver</button>` : '<span class="pill pill-green">Registrada</span>')}${Session.perfil().esAdmin && t.cedula?.length && !t.activo ? `<br><span id="rev-${esc(t.id)}" class="pill pill-muted" style="margin-top:4px;white-space:normal;border-radius:10px;line-height:1.35;"></span>` : ''}${Session.perfil().esAdmin ? `<br><span style="color:var(--muted);font-size:11px;white-space:nowrap;">${textoNacimiento(t.fechaNacimiento)}</span>` : ''}</td>
             <td>${!t.cuentaRegistrada ? '<span class="pill pill-red">Sin cuenta</span>'
               : (Session.perfil().esAdmin ? `<button class="btn-ghost" onclick="verCuentaTecnico('${t.id}')">Ver datos</button>` : '<span class="pill pill-green">Registrada</span>')}</td>
           </tr>
         `).join('')}
       </tbody></table></div>
     `;
+    revisarCedulasPendientes(); // en segundo plano
   } catch (e) {
     el.innerHTML = `<div class="empty-msg">Error al cargar: ${esc(e.message)}</div>`;
   }

@@ -510,6 +510,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
         <div style="font-size:11px;color:var(--muted);margin-top:3px;">Una foto de cada lado · JPG o PNG · El código QR debe verse nítido</div>
       </div>
       <div id="rt-cedula-status" style="display:none;font-size:12px;color:var(--accent);margin-top:6px;"></div>
+      <div id="rt-cedula-prev" style="display:none;"></div>
     </div>
 
     <div class="reg-field" id="rt-sec-field" style="display:none;">
@@ -520,6 +521,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
         <div style="font-size:11px;color:var(--muted);margin-top:3px;">PDF · Máx 5MB</div>
       </div>
       <div id="rt-sec-status" style="display:none;font-size:12px;color:var(--accent);margin-top:6px;"></div>
+      <div id="rt-sec-prev" style="display:none;"></div>
       <label class="reg-label" style="margin-top:10px;display:block;">Certificado válido hasta</label>
       <input class="reg-input" id="rt-sec-vence" type="date">
     </div>
@@ -3758,8 +3760,8 @@ function chkPass(id1, id2, barId) {
 // Documentos del registro de técnico: quedan en memoria y viajan junto con la
 // solicitud (todavía no hay cuenta ni sesión para subirlos aparte)
 const DOCS_REG = {
-  cedula: { max: 2, box: 'rt-cedula-box', status: 'rt-cedula-status' },
-  sec:    { max: 1, box: 'rt-sec-box',    status: 'rt-sec-status' },
+  cedula: { max: 2, box: 'rt-cedula-box', status: 'rt-cedula-status', prev: 'rt-cedula-prev' },
+  sec:    { max: 1, box: 'rt-sec-box',    status: 'rt-sec-status',    prev: 'rt-sec-prev' },
 };
 let _regDocs = { cedula: [], sec: [] };
 let _regDocsCargando = 0; // no enviar la solicitud con una foto a medio cargar
@@ -3775,7 +3777,88 @@ function pintarDocsRegistro() {
     status.textContent = !n ? '' : cual === 'sec' ? '✓ Certificado SEC cargado'
       : n > 1 ? '✓ Cédula cargada (los dos lados)'
       : '✓ 1 lado cargado. Falta el otro: toca de nuevo.';
+    _pintarPreviasRegistro(cual);
   });
+}
+
+// Vista previa de lo que se va a enviar: quien se registra confirma que son las fotos correctas
+function _pintarPreviasRegistro(cual) {
+  const cont = document.getElementById(DOCS_REG[cual].prev);
+  if (!cont) return;
+  cont.textContent = '';
+  const docs = _regDocs[cual];
+  cont.style.cssText = docs.length ? 'display:flex;flex-wrap:wrap;gap:12px;margin-top:12px;' : 'display:none;';
+  const esPdf = (b64) => b64.indexOf('JVBER') === 0; // "%PDF" en base64 (solo el certificado SEC)
+  docs.forEach((b64, i) => {
+    const celda = document.createElement('div');
+    celda.style.cssText = 'position:relative;';
+    const marco = 'width:110px;height:84px;border-radius:10px;border:1px solid var(--border);background:var(--card2);';
+    if (esPdf(b64)) {
+      const pdf = document.createElement('div');
+      pdf.style.cssText = marco + 'display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;';
+      pdf.textContent = '📄 PDF';
+      celda.appendChild(pdf);
+    } else {
+      const img = document.createElement('img');
+      img.src = 'data:image/jpeg;base64,' + b64;
+      img.alt = 'Foto ' + (i + 1);
+      img.style.cssText = marco + 'display:block;object-fit:contain;cursor:pointer;';
+      img.onclick = () => verFotoRegistro(b64);
+      celda.appendChild(img);
+    }
+    const quitar = document.createElement('button');
+    quitar.type = 'button';
+    quitar.textContent = '✕';
+    quitar.setAttribute('aria-label', 'Quitar esta foto');
+    quitar.style.cssText = 'position:absolute;top:-10px;right:-10px;width:30px;height:30px;padding:0;border-radius:50%;border:1.5px solid rgba(255,255,255,.25);background:var(--red);color:#fff;font-size:13px;font-weight:800;line-height:1;cursor:pointer;';
+    quitar.onclick = () => quitarDocRegistro(cual, i);
+    celda.appendChild(quitar);
+    cont.appendChild(celda);
+  });
+  if (docs.length) {
+    const ayuda = document.createElement('div');
+    ayuda.style.cssText = 'width:100%;font-size:11px;color:var(--muted);line-height:1.5;';
+    ayuda.textContent = docs.every(esPdf)
+      ? 'Si no es el archivo correcto, quítalo con ✕ y súbelo de nuevo.'
+      : 'Toca una foto para verla grande. Si no se ve bien, quítala con ✕ y súbela de nuevo.';
+    cont.appendChild(ayuda);
+  }
+}
+
+function quitarDocRegistro(cual, i) {
+  _regDocs[cual].splice(i, 1);
+  pintarDocsRegistro();
+}
+
+// La foto a pantalla completa; un toque sobre ella la acerca para ver si el código QR sale nítido
+function verFotoRegistro(b64) {
+  if (document.getElementById('modal-foto-registro')) return;
+  const velo = document.createElement('div');
+  velo.id = 'modal-foto-registro';
+  velo.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:3100;display:flex;flex-direction:column;';
+  const barra = document.createElement('div');
+  barra.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;font-size:13px;color:var(--muted);';
+  const texto = document.createElement('span');
+  texto.textContent = 'Toca la foto para acercarla';
+  const cerrar = document.createElement('button');
+  cerrar.type = 'button';
+  cerrar.className = 'btn btn-ghost btn-sm';
+  cerrar.textContent = 'Cerrar';
+  cerrar.onclick = () => velo.remove();
+  barra.appendChild(texto);
+  barra.appendChild(cerrar);
+  const visor = document.createElement('div');
+  visor.style.cssText = 'flex:1;overflow:auto;-webkit-overflow-scrolling:touch;display:flex;';
+  const img = document.createElement('img');
+  img.src = 'data:image/jpeg;base64,' + b64;
+  img.alt = 'Foto';
+  img.style.cssText = 'flex:none;width:100%;height:auto;margin:auto;';
+  let acercada = false;
+  img.onclick = () => { acercada = !acercada; img.style.width = acercada ? '250%' : '100%'; };
+  visor.appendChild(img);
+  velo.appendChild(barra);
+  velo.appendChild(visor);
+  document.body.appendChild(velo);
 }
 
 // PDF tal cual (solo certificado SEC); las fotos se comprimen. Devuelve el contenido en base64

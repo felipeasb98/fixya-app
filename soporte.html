@@ -1032,6 +1032,9 @@ async function cargarCancelaciones() {
 // ── Técnicos ─────────────────────────────────────
 let _tecnicos = [];
 
+// Registro que espera la aprobación de soporte (uno inhabilitado ya fue aprobado antes)
+function registroPendiente(t) { return !t.activo && !t.inhabilitadoAt; }
+
 // Fecha de nacimiento que declaró el técnico al registrarse, con su edad de hoy
 function textoNacimiento(fecha) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(fecha || '');
@@ -1054,7 +1057,7 @@ async function verCedula(id) {
   const destino = () => document.querySelector('#qr-revision[data-tecnico="' + t.id + '"]');
   if (!destino() || !archivos) return;
   const res = await analizarCedula(t, archivos);
-  if (!t.activo) registrarRevision(t, res); // la lista queda con el mismo veredicto
+  if (registroPendiente(t)) registrarRevision(t, res); // la lista queda con el mismo veredicto
   if (destino()) destino().innerHTML = pintarRevision(res);
 }
 
@@ -1242,7 +1245,7 @@ let _generacionRevision = 0;
 async function revisarCedulasPendientes() {
   if (!Session.perfil().esAdmin) return;
   const generacion = ++_generacionRevision;
-  const pendientes = _tecnicos.filter(t => t.cedula?.length && !t.activo);
+  const pendientes = _tecnicos.filter(t => t.cedula?.length && registroPendiente(t));
   const guardados = veredictosGuardados();
   const porRevisar = [];
   for (const t of pendientes) {
@@ -1276,15 +1279,14 @@ async function cargarTecnicos() {
           <tr>
             <td>${esc(t.nombre)}<br><span style="color:var(--muted);font-size:11px;">${esc(t.email)}</span></td>
             <td>${esc((t.rubros || []).map(r => r.rubro.emoji + ' ' + r.rubro.nombre).join(', ') || '—')}</td>
-            <td>${t.activo ? '<span class="pill pill-green">Sí</span>'
-              : '<span class="pill pill-red">No</span>' + (Session.perfil().esAdmin ? `<br><button class="btn-ghost" style="margin-top:4px;" onclick="aprobarTecnico('${t.id}')">Aprobar registro</button>` : '')}</td>
+            <td>${celdaActivo(t)}</td>
             <td>${t.disponible ? '<span class="pill pill-green">Sí</span>' : '<span class="pill pill-muted">No</span>'}</td>
             <td>${t.comisionPct}%</td>
             <td>${t.ratingPromedio?.toFixed(1) ?? '—'} (${t.totalRatings})</td>
             <td>${t.trabajosCompletados}</td>
             <td>${t.secVerificado ? '<span class="pill pill-green">Verificado</span>' : '<span class="pill pill-muted">No</span>'}</td>
             <td>${!t.cedula?.length ? '<span class="pill pill-muted">Sin foto</span>'
-              : (Session.perfil().esAdmin ? `<button class="btn-ghost" onclick="verCedula('${t.id}')">Ver</button>` : '<span class="pill pill-green">Registrada</span>')}${Session.perfil().esAdmin && t.cedula?.length && !t.activo ? `<br><span id="rev-${esc(t.id)}" class="pill pill-muted" style="margin-top:4px;white-space:normal;border-radius:10px;line-height:1.35;"></span>` : ''}${Session.perfil().esAdmin ? `<br><span style="color:var(--muted);font-size:11px;white-space:nowrap;">${textoNacimiento(t.fechaNacimiento)}</span>` : ''}</td>
+              : (Session.perfil().esAdmin ? `<button class="btn-ghost" onclick="verCedula('${t.id}')">Ver</button>` : '<span class="pill pill-green">Registrada</span>')}${Session.perfil().esAdmin && t.cedula?.length && registroPendiente(t) ? `<br><span id="rev-${esc(t.id)}" class="pill pill-muted" style="margin-top:4px;white-space:normal;border-radius:10px;line-height:1.35;"></span>` : ''}${Session.perfil().esAdmin ? `<br><span style="color:var(--muted);font-size:11px;white-space:nowrap;">${textoNacimiento(t.fechaNacimiento)}</span>` : ''}</td>
             <td>${!t.cuentaRegistrada ? '<span class="pill pill-red">Sin cuenta</span>'
               : (Session.perfil().esAdmin ? `<button class="btn-ghost" onclick="verCuentaTecnico('${t.id}')">Ver datos</button>` : '<span class="pill pill-green">Registrada</span>')}</td>
           </tr>
@@ -1334,6 +1336,127 @@ async function aprobarTecnico(id) {
   if (!confirm('¿Aprobar el registro de este técnico?\n\nPodrá ingresar y tomar trabajos. Revisa antes sus datos y su cuenta bancaria.')) return;
   try {
     await apiFetch('/soporte/tecnicos/' + id + '/aprobar', { method: 'PATCH' });
+    cargarTecnicos();
+  } catch (e) {
+    alert('Error: ' + e.message);
+  }
+}
+
+// Columna «Activo»: el estado del técnico y, solo para administradores, lo que se puede hacer
+function celdaActivo(t) {
+  const admin = Session.perfil().esAdmin;
+  const boton = (texto, fn) => `<button class="btn-ghost" style="margin-top:4px;" onclick="${fn}('${esc(t.id)}')">${texto}</button>`;
+  if (t.activo) return '<span class="pill pill-green">Sí</span>' + (admin ? '<br>' + boton('Inhabilitar', 'inhabilitarTecnico') : '');
+  if (t.inhabilitadoAt) {
+    return '<span class="pill pill-red">Inhabilitado</span>'
+      + `<br><span style="color:var(--muted);font-size:11px;">${esc(fmtFecha(t.inhabilitadoAt))}${t.inhabilitadoMotivo ? ' · ' + esc(t.inhabilitadoMotivo) : ''}</span>`
+      + (admin ? '<br>' + boton('Habilitar', 'habilitarTecnico') + ' ' + boton('Eliminar', 'eliminarTecnico') : '');
+  }
+  return '<span class="pill pill-red">No</span>'
+    + (admin ? '<br>' + boton('Aprobar registro', 'aprobarTecnico') + ' ' + boton('Eliminar', 'eliminarTecnico') : '');
+}
+
+// Inhabilitar y eliminar técnicos (solo administradores). Antes de actuar se le pregunta al
+// servidor qué se vería afectado, y todo se confirma en una ventana propia (el navegador
+// integrado no muestra confirm()/prompt()).
+let _nAccion = 0;
+const inhabilitarTecnico = (id) => abrirAccionTecnico(id, 'inhabilitar');
+const eliminarTecnico = (id) => abrirAccionTecnico(id, 'eliminar');
+
+function listaCodigos(codigos) { return codigos.map(c => `<b>${esc(c)}</b>`).join(', '); }
+const cajaAviso = (html, rojo = true) =>
+  `<div style="border:1px solid ${rojo ? 'var(--red)' : 'var(--border)'};border-radius:8px;padding:10px 12px;margin:10px 0;font-size:13px;line-height:1.45;${rojo ? 'color:var(--red);' : ''}">${html}</div>`;
+const botonesAccion = (okId, okTexto, okOnclick, okDeshabilitado) => `
+  <div class="err-box" id="ac-err"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+    <button class="btn-ghost" onclick="cerrarModal()">Cancelar</button>
+    <button class="btn-danger" id="${okId}" onclick="${okOnclick}" ${okDeshabilitado ? 'disabled style="opacity:.5;"' : ''}>${okTexto}</button>
+  </div>`;
+
+async function abrirAccionTecnico(id, accion) {
+  const t = _tecnicos.find(x => x.id === id);
+  if (!t) return;
+  const n = ++_nAccion;
+  const cabecera = `<h3 id="accion-tec" data-n="${n}">${accion === 'eliminar' ? 'Eliminar técnico' : 'Inhabilitar técnico'} <button class="modal-close" onclick="cerrarModal()">✕</button></h3>
+    <div style="margin-bottom:6px;"><b>${esc(t.nombre)}</b><br><span style="color:var(--muted);font-size:12px;">${esc(t.email)}</span></div>`;
+  abrirModal(cabecera + '<div class="loading-msg">Revisando…</div>');
+  let imp;
+  try {
+    imp = await apiFetch('/soporte/tecnicos/' + encodeURIComponent(id) + '/impacto');
+  } catch (e) {
+    if (document.querySelector('#accion-tec[data-n="' + n + '"]')) abrirModal(cabecera + `<div class="empty-msg">${esc(e.message)}</div>`);
+    return;
+  }
+  if (!document.querySelector('#accion-tec[data-n="' + n + '"]')) return; // se cerró o se abrió otra ventana
+
+  if (accion === 'inhabilitar') {
+    abrirModal(cabecera + `
+      <p style="font-size:13px;line-height:1.5;">No podrá ingresar ni recibir trabajos nuevos, se cierran sus sesiones y se retiran sus ofertas abiertas. Los pedidos que ya terminó y sus pagos no cambian. Puedes volver a habilitarlo cuando quieras.</p>
+      ${imp.enCurso.length ? cajaAviso(`Tiene trabajos en curso: ${listaCodigos(imp.enCurso)}.<br>Si lo inhabilitas no podrá terminarlos: esos pedidos quedarán sin técnico y habrá que resolverlos a mano.
+        <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;color:var(--text);"><input type="checkbox" id="ac-forzar" style="margin-top:3px;"> Lo entiendo y quiero inhabilitarlo igual</label>`) : ''}
+      <label style="font-size:12px;color:var(--muted);">Motivo (queda registrado)</label>
+      <textarea id="ac-motivo" class="field-input" rows="3" maxlength="300" style="margin-top:4px;margin-bottom:0;resize:vertical;"></textarea>
+      ${botonesAccion('ac-ok', 'Inhabilitar', `confirmarInhabilitar('${esc(id)}')`, false)}`);
+    return;
+  }
+
+  // Eliminar
+  const bloqueos = [];
+  if (imp.activo) bloqueos.push('Está activo: inhabilítalo primero.');
+  if (imp.sinResolver.length) bloqueos.push(`Tiene trabajos sin resolver: ${listaCodigos(imp.sinResolver)}.`);
+  if (imp.pagosPorResolver) bloqueos.push(`Tiene ${imp.pagosPorResolver} pago(s) retenido(s), en disputa o por transferir.`);
+  if (bloqueos.length) {
+    abrirModal(cabecera + cajaAviso(bloqueos.join('<br>') + '<br>Resuélvelo antes de eliminarlo.') +
+      '<div style="display:flex;justify-content:flex-end;margin-top:14px;"><button class="btn-ghost" onclick="cerrarModal()">Cerrar</button></div>');
+    return;
+  }
+  abrirModal(cabecera + `
+    ${cajaAviso(imp.conHistorial
+      ? 'Se borran sus datos personales: nombre, correo, teléfono, RUT, fecha de nacimiento, cédula, certificados, foto y cuenta bancaria. Sus trabajos, pagos y calificaciones se conservan como «Técnico eliminado», porque pertenecen también a los clientes.'
+      : 'No tiene trabajos ni pagos: se borra por completo.')}
+    <p style="font-size:13px;color:var(--red);font-weight:700;">Esto no se puede deshacer.</p>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;"><input type="checkbox" id="ac-entiendo" style="margin-top:3px;" onchange="document.getElementById('ac-ok').disabled=!this.checked;document.getElementById('ac-ok').style.opacity=this.checked?1:.5;"> Lo entiendo y quiero eliminarlo</label>
+    ${botonesAccion('ac-ok', 'Eliminar para siempre', `confirmarEliminarTecnico('${esc(id)}')`, true)}`);
+}
+
+// Pide al servidor la acción y deja el resultado en la ventana
+async function ejecutarAccion(promesa) {
+  const err = document.getElementById('ac-err'), ok = document.getElementById('ac-ok');
+  if (err) err.textContent = '';
+  if (ok) ok.disabled = true;
+  try {
+    const r = await promesa();
+    abrirModal(`<h3>Listo <button class="modal-close" onclick="cerrarModal()">✕</button></h3>
+      <p style="font-size:13px;line-height:1.5;">${esc(r.message || 'Hecho')}</p>
+      <div style="display:flex;justify-content:flex-end;margin-top:14px;"><button class="btn-ghost" onclick="cerrarModal()">Cerrar</button></div>`);
+    return true;
+  } catch (e) {
+    if (err) err.textContent = e.message;
+    if (ok) ok.disabled = false;
+    return false;
+  }
+}
+
+async function confirmarInhabilitar(id) {
+  const motivo = document.getElementById('ac-motivo').value.trim();
+  const casilla = document.getElementById('ac-forzar');
+  const err = document.getElementById('ac-err');
+  if (motivo.length < 5) { err.textContent = 'Escribe el motivo (mínimo 5 letras)'; return; }
+  if (casilla && !casilla.checked) { err.textContent = 'Marca la casilla para confirmar que lo entiendes'; return; }
+  const hecho = await ejecutarAccion(() => apiFetch('/soporte/tecnicos/' + encodeURIComponent(id) + '/inhabilitar',
+    { method: 'PATCH', body: JSON.stringify({ motivo, forzar: !!casilla }) }));
+  if (hecho) cargarTecnicos();
+}
+
+async function confirmarEliminarTecnico(id) {
+  if (!document.getElementById('ac-entiendo')?.checked) return;
+  const hecho = await ejecutarAccion(() => apiFetch('/soporte/tecnicos/' + encodeURIComponent(id), { method: 'DELETE' }));
+  if (hecho) cargarTecnicos();
+}
+
+async function habilitarTecnico(id) {
+  try {
+    await apiFetch('/soporte/tecnicos/' + encodeURIComponent(id) + '/habilitar', { method: 'PATCH' });
     cargarTecnicos();
   } catch (e) {
     alert('Error: ' + e.message);
@@ -1475,11 +1598,13 @@ async function cargarUsuarios() {
 }
 
 // ── Cuentas de soporte (admin) ───────────────────
+let _cuentas = [];
 async function cargarCuentas() {
   const el = document.getElementById('cuentas-list');
   el.innerHTML = '<div class="loading-msg">Cargando…</div>';
   try {
     const { cuentas } = await apiFetch('/soporte/cuentas');
+    _cuentas = cuentas;
     const propiaId = Session.perfil().id;
     el.innerHTML = cuentas.map(c => `
       <div class="card-item">
@@ -1493,6 +1618,7 @@ async function cargarCuentas() {
             ${c.bloqueadoAt ? `<button class="btn-accent-sm" onclick="desbloquearCuenta('${c.id}')">Desbloquear</button>` : ''}
             <button class="btn-ghost" onclick="toggleCuenta('${c.id}','activo',${!c.activo})">${c.activo ? 'Desactivar' : 'Activar'}</button>
             <button class="btn-ghost" onclick="toggleCuenta('${c.id}','esAdmin',${!c.esAdmin})">${c.esAdmin ? 'Quitar admin' : 'Hacer admin'}</button>
+            ${c.activo ? '' : `<button class="btn-ghost" style="color:var(--red);border-color:var(--red);" onclick="eliminarCuentaSoporte('${c.id}')">Eliminar</button>`}
           </div>` : '<div class="meta" style="margin-top:8px;font-style:italic;">Esta es tu cuenta</div>'}
       </div>
     `).join('');
@@ -1517,6 +1643,24 @@ async function toggleCuenta(id, campo, valor) {
   } catch (e) {
     alert('Error: ' + e.message);
   }
+}
+
+// Eliminar una cuenta de soporte desactivada. Lo que ya resolvió conserva su nombre.
+function eliminarCuentaSoporte(id) {
+  const c = _cuentas.find(x => x.id === id);
+  if (!c || c.activo) return;
+  abrirModal(`<h3 id="accion-tec">Eliminar cuenta de soporte <button class="modal-close" onclick="cerrarModal()">✕</button></h3>
+    <div style="margin-bottom:6px;"><b>${esc(c.nombre)}</b><br><span style="color:var(--muted);font-size:12px;">${esc(c.email)}</span></div>
+    ${cajaAviso('Se borra la cuenta y esa persona ya no podrá ingresar al panel. Los reclamos, ajustes y consultas que resolvió siguen mostrando su nombre.')}
+    <p style="font-size:13px;color:var(--red);font-weight:700;">Esto no se puede deshacer.</p>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;"><input type="checkbox" id="ac-entiendo" style="margin-top:3px;" onchange="document.getElementById('ac-ok').disabled=!this.checked;document.getElementById('ac-ok').style.opacity=this.checked?1:.5;"> Lo entiendo y quiero eliminarla</label>
+    ${botonesAccion('ac-ok', 'Eliminar para siempre', `confirmarEliminarCuenta('${esc(id)}')`, true)}`);
+}
+
+async function confirmarEliminarCuenta(id) {
+  if (!document.getElementById('ac-entiendo')?.checked) return;
+  const hecho = await ejecutarAccion(() => apiFetch('/soporte/cuentas/' + encodeURIComponent(id), { method: 'DELETE' }));
+  if (hecho) cargarCuentas();
 }
 
 async function crearCuenta() {

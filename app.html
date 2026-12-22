@@ -197,6 +197,9 @@ textarea.inp{resize:none;}
 /* NOTIF */
 .notif{background:var(--card);border:.5px solid var(--border);border-radius:13px;padding:13px;margin-bottom:7px;display:flex;gap:10px;align-items:flex-start;}
 .notif-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;margin-top:4px;}
+/* Se eliminan deslizando hacia un lado; en vertical se sigue moviendo la pantalla */
+#tec-notif-lista,#cli-notif-lista{overflow-x:hidden;}
+#tec-notif-lista .notif,#cli-notif-lista .notif{touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;}
 
 
 /* MODAL DESCRIPCIÓN TRABAJO */
@@ -747,7 +750,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     <div style="position:relative;cursor:pointer;" onclick="go('tec-notif')"><div style="font-size:26px;">🔔</div><div id="tec-notif-badge" style="position:absolute;top:-3px;right:-4px;min-width:14px;height:14px;padding:0 3px;box-sizing:border-box;background:var(--red);border-radius:99px;font-size:9px;font-weight:700;display:none;align-items:center;justify-content:center;">0</div></div>
   </div>
   <div class="toggle-wrap">
-    <div><div style="font-size:13px;font-weight:700;" id="tog-lbl">🟢 Disponible para trabajos</div><div style="font-size:11px;color:var(--muted);">Los clientes pueden encontrarte</div></div>
+    <div><div style="font-size:13px;font-weight:700;" id="tog-lbl">🟢 Disponible para trabajos</div><div style="font-size:11px;color:var(--muted);" id="tog-sub">Los clientes pueden encontrarte</div></div>
     <div class="toggle-track on" id="tog" onclick="toggleDisp()"><div class="toggle-thumb"></div></div>
   </div>
   <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;margin-bottom:14px;">
@@ -2732,6 +2735,7 @@ function go(id) {
   if (fullId === 's-tec-mod-tarifa') setTimeout(() => { if (typeof poblarTecModTarifa === 'function') poblarTecModTarifa(); }, 50);
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarStatsTecnico === 'function') cargarStatsTecnico(); }, 50);
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarSancion === 'function') cargarSancion(); }, 50);
+  if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarDisp === 'function') cargarDisp(); }, 50);
   if (fullId === 's-tec-home') setTimeout(() => { if (typeof cargarTrabajosDisponibles === 'function') cargarTrabajosDisponibles(); }, 50);
   if (fullId === 's-tec-home') setTimeout(async () => {
     if (typeof cargarMisTrabajos !== 'function') return;
@@ -2777,14 +2781,6 @@ function stopTimer(id, mensaje) {
   if (timerI) { clearInterval(timerI); timerI = null; }
   const el = id ? document.getElementById(id) : null;
   if (el) el.textContent = mensaje || '✓';
-}
-
-// ── TOGGLE DISPONIBILIDAD ─────────────────────────────────────────────────────
-let dispOn = true;
-function toggleDisp() {
-  dispOn = !dispOn;
-  document.getElementById('tog').className = 'toggle-track ' + (dispOn ? 'on' : 'off');
-  document.getElementById('tog-lbl').textContent = dispOn ? '🟢 Disponible para trabajos' : '🔴 No disponible';
 }
 
 // ── REVISIÓN DE MATERIALES — módulo en reserva ───────────────────────────────
@@ -6806,7 +6802,7 @@ function conectarSocket() {
 
     socket.on('connect', () => {
       console.log('[FixYa] Socket tecnico conectado:', socket.id);
-      socket.emit('tecnico:disponible', true);
+      cargarDisp(); // conectarse no cambia su disponibilidad: solo se muestra la guardada
       actualizarContadorNotif('tec');
     });
 
@@ -7933,6 +7929,44 @@ async function cambiarEstado(endpoint, method = 'PATCH', body = {}) {
 // ════════════════════════════════════════════════════════════
 // TÉCNICO — Aceptar trabajo y marcar "en camino"
 // ════════════════════════════════════════════════════════════
+
+// ── Interruptor "Disponible para trabajos" ────────────────────
+// Lo guarda el servidor: decide si se le avisan trabajos nuevos, tenga o no la app
+// abierta. Aquí solo se muestra y se cambia.
+let dispOn = true;
+let _dispCambios = 0;       // una lectura pedida antes de un cambio no lo pisa
+let _dispGuardando = false;
+function pintarDisp() {
+  document.getElementById('tog').className = 'toggle-track ' + (dispOn ? 'on' : 'off');
+  document.getElementById('tog-lbl').textContent = dispOn ? '🟢 Disponible para trabajos' : '🔴 No disponible';
+  document.getElementById('tog-sub').textContent = dispOn ? 'Los clientes pueden encontrarte' : 'No te avisaremos de trabajos nuevos';
+}
+async function toggleDisp() {
+  if (_dispGuardando) return;
+  _dispGuardando = true;
+  _dispCambios++;
+  dispOn = !dispOn;
+  pintarDisp();
+  try {
+    await apiFetch('/tecnicos/perfil', { method: 'PATCH', body: JSON.stringify({ disponible: dispOn }) });
+  } catch (e) {
+    dispOn = !dispOn; // no quedó guardado
+    pintarDisp();
+    showError('No se pudo cambiar tu disponibilidad. Inténtalo de nuevo.');
+  }
+  _dispGuardando = false;
+}
+async function cargarDisp() {
+  if (Session.rol() !== 'tecnico' || _dispGuardando) return;
+  const antes = _dispCambios;
+  try {
+    const r = await apiFetch('/auth/me');
+    if (antes !== _dispCambios || typeof r.perfil?.disponible !== 'boolean') return;
+    dispOn = r.perfil.disponible;
+    pintarDisp();
+  } catch {}
+}
+
 // ── Poblar pantalla tec-alerta con datos reales ───────────────
 // ── Notificaciones (campana del cliente y del técnico) ────────
 // Las guarda el servidor (tabla notificaciones) y la pantalla las lee de ahí: así también
@@ -7968,6 +8002,7 @@ function _pintarNotifs(pref, lista, textoVacio) {
   const txt = document.getElementById(pref + '-notif-empty-txt');
   if (!cont) return;
   cont.querySelectorAll('.notif').forEach(n => n.remove());
+  lista = lista.filter(n => !_notifsBorradas.has(n.id));
   if (!lista.length) {
     if (txt) txt.textContent = textoVacio || 'Sin notificaciones';
     if (vacio) vacio.style.display = '';
@@ -7983,8 +8018,73 @@ function _pintarNotifs(pref, lista, textoVacio) {
       '<div><div style="font-size:13px;font-weight:700;margin-bottom:2px;">' + _escHtml(n.titulo || '') + '</div>' +
       (n.cuerpo ? '<div style="font-size:12px;color:var(--muted);">' + _escHtml(n.cuerpo) + '</div>' : '') +
       '<div style="font-size:10px;color:var(--muted);margin-top:3px;">' + _timeAgo(new Date(n.createdAt).getTime()) + '</div></div>';
+    div.dataset.id = n.id;
+    _deslizarParaQuitar(div, () => eliminarNotif(pref, n.id, div));
     cont.appendChild(div);
   });
+}
+
+// Deslizar un aviso hacia cualquiera de los lados lo elimina. Con touch-action: pan-y el
+// navegador sigue moviendo la pantalla en vertical y el gesto horizontal llega aquí.
+function _deslizarParaQuitar(div, alQuitar) {
+  let dedo = null, x0 = 0, y0 = 0, dx = 0, horizontal = false;
+  const volver = () => {
+    dedo = null;
+    div.style.transition = 'transform .2s, opacity .2s';
+    div.style.transform = '';
+    div.style.opacity = '';
+  };
+  div.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || dedo !== null) return;
+    dedo = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = 0; horizontal = false;
+    div.style.transition = 'none';
+  });
+  div.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== dedo) return;
+    dx = e.clientX - x0;
+    if (!horizontal) {
+      const dy = e.clientY - y0;
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dy) >= Math.abs(dx)) { dedo = null; return; } // está moviendo la lista
+      horizontal = true;
+      try { div.setPointerCapture(dedo); } catch {}
+    }
+    div.style.transform = 'translateX(' + dx + 'px)';
+    div.style.opacity = String(Math.max(0.25, 1 - Math.abs(dx) / div.offsetWidth));
+  });
+  div.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== dedo) return;
+    // Con menos de un tercio del ancho se arrepintió: vuelve a su lugar
+    if (!horizontal || Math.abs(dx) < div.offsetWidth * 0.35) return volver();
+    dedo = null;
+    div.style.transition = 'transform .2s, opacity .2s';
+    div.style.transform = 'translateX(' + (dx > 0 ? '110%' : '-110%') + ')';
+    div.style.opacity = '0';
+    setTimeout(alQuitar, 200);
+  });
+  div.addEventListener('pointercancel', (e) => { if (e.pointerId === dedo) volver(); });
+}
+
+const _notifsBorradas = new Set(); // una recarga en curso no vuelve a mostrar lo ya deslizado
+async function eliminarNotif(pref, id, div) {
+  const cont = document.getElementById(pref + '-notif-lista');
+  const siguiente = div.nextSibling;
+  _notifsBorradas.add(id);
+  div.remove();
+  try {
+    await apiFetch('/notificaciones/' + encodeURIComponent(id), { method: 'DELETE' });
+    // Si se vació la pantalla, se traen las anteriores (se muestran de 30 en 30)
+    if (!cont.querySelector('.notif')) cargarNotifs(pref);
+  } catch (e) {
+    // No se borró: vuelve a su lugar
+    _notifsBorradas.delete(id);
+    if (![...cont.querySelectorAll('.notif')].some(n => n.dataset.id === id)) {
+      div.style.transform = '';
+      div.style.opacity = '';
+      cont.insertBefore(div, siguiente && siguiente.parentNode === cont ? siguiente : null);
+    }
+    showError('No se pudo eliminar la notificación. Inténtalo de nuevo.');
+  }
 }
 
 async function cargarNotifs(pref) {

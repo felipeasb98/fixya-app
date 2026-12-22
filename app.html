@@ -7949,6 +7949,10 @@ async function toggleDisp() {
   pintarDisp();
   try {
     await apiFetch('/tecnicos/perfil', { method: 'PATCH', body: JSON.stringify({ disponible: dispOn }) });
+    if (dispOn) { // al volver entran los pedidos sin asignar: a la lista y a la campana
+      cargarTrabajosDisponibles();
+      actualizarContadorNotif('tec');
+    }
   } catch (e) {
     dispOn = !dispOn; // no quedó guardado
     pintarDisp();

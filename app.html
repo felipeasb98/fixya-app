@@ -6811,6 +6811,14 @@ function conectarSocket() {
       socket.onAny((evento) => { if (String(evento).startsWith('notif:') || evento === 'nueva:solicitud') refrescarNotifs('tec'); });
     }
 
+    // Un pedido dejó de estar disponible (o volvió): se recarga la lista. Se espera un momento
+    // para juntar varios cambios y alcanzar la copia que se publica si el técnico se retira
+    let tLista = null;
+    socket.on('notif:trabajos_cambiaron', () => {
+      clearTimeout(tLista);
+      tLista = setTimeout(cargarTrabajosDisponibles, 1000);
+    });
+
     socket.on('connect_error', async (err) => {
       console.warn('[FixYa] Error socket tecnico:', err.message);
       const esTokenError = err.message && (

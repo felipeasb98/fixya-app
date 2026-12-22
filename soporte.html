@@ -976,12 +976,39 @@ async function guardarSancion(id, desde) {
   }
 }
 
+// Devoluciones que Flow todavía no completa (solo lectura)
+const ESTADO_DEVOLUCION = {
+  created: '<span class="pill pill-yellow">Esperando que el cliente acepte el correo de Flow</span>',
+  accepted: '<span class="pill pill-yellow">Aceptada, Flow la está procesando</span>',
+  rejected: '<span class="pill pill-red">No se completó: rechazada</span>',
+  canceled: '<span class="pill pill-red">No se completó: vencida o anulada</span>',
+};
+function devolucionesHtml(lista) {
+  if (!lista.length) return '';
+  return `
+    <div class="meta" style="margin-bottom:4px;font-weight:700;">Devoluciones sin completar</div>
+    <div class="meta" style="margin-bottom:8px;">El cliente todavía no recibe este dinero. Las que no se completaron hay que resolverlas con el cliente.</div>
+    <div class="table-wrap" style="margin-bottom:18px;"><table><thead><tr>
+      <th>Actualizada</th><th>Pedido</th><th>Cliente</th><th>Monto</th><th>Estado</th>
+    </tr></thead><tbody>
+      ${lista.map(d => `
+        <tr class="clickable" onclick="verSolicitud('${esc(d.solicitudId)}')">
+          <td>${fmtFecha(d.actualizada)}</td>
+          <td>${esc(d.codigo || '—')}<br><span style="color:var(--muted);font-size:11px;">${esc(d.trabajo || '')}</span></td>
+          <td>${esc(d.cliente || '—')}<br><span style="color:var(--muted);font-size:11px;">${esc(d.email || '')}</span></td>
+          <td>${fmtMonto(d.monto)}</td>
+          <td>${ESTADO_DEVOLUCION[d.estado] || esc(d.estado)}</td>
+        </tr>
+      `).join('')}
+    </tbody></table></div>`;
+}
+
 async function cargarCancelaciones() {
   const el = document.getElementById('cancelaciones-list');
   el.innerHTML = '<div class="loading-msg">Cargando…</div>';
   try {
-    const { cancelaciones, tecnicos } = await apiFetch('/soporte/cancelaciones');
-    if (!cancelaciones.length) { el.innerHTML = '<div class="empty-msg">Sin cancelaciones.</div>'; return; }
+    const { cancelaciones, tecnicos, devoluciones = [] } = await apiFetch('/soporte/cancelaciones');
+    if (!cancelaciones.length) { el.innerHTML = devolucionesHtml(devoluciones) + '<div class="empty-msg">Sin cancelaciones.</div>'; return; }
     const resumen = !tecnicos.length ? '<div class="empty-msg">Ningún técnico con fallas en los últimos 30 días.</div>' : `
       <div class="table-wrap"><table><thead><tr>
         <th>Técnico</th><th>No pudo ir</th><th>No llegó</th><th>En la puerta</th><th>Fallas</th><th>Estado</th><th></th>
@@ -1000,7 +1027,7 @@ async function cargarCancelaciones() {
       </tbody></table></div>`;
     _tecnicosSancion = Object.fromEntries(tecnicos.map(t => [t.tecnicoId, t]));
     actualizarBadgeCancelaciones(tecnicos.filter(t => t.revision).length);
-    el.innerHTML = `
+    el.innerHTML = devolucionesHtml(devoluciones) + `
       <div class="meta" style="margin-bottom:4px;font-weight:700;">Técnicos, últimos 30 días</div>
       <div class="meta" style="margin-bottom:8px;">Falla: cancelación tardía o no llegar. 1ª: aviso. 2ª: 48 horas sin postular. 3ª: 1 semana. 4ª: la evalúa soporte.</div>
       ${resumen}

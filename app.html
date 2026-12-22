@@ -4195,6 +4195,20 @@ function _mensajeError(d) {
   return 'Error en la solicitud';
 }
 
+// Enter en un formulario de ingreso: del correo pasa a la contraseña, y desde ahí ingresa.
+// (Si ya está ingresando, el botón está deshabilitado y el clic no hace nada.)
+function _enterEnLogin(idEmail, idPass, idBoton) {
+  const email = document.getElementById(idEmail), pass = document.getElementById(idPass), boton = document.getElementById(idBoton);
+  if (!email || !pass || !boton) return;
+  const alPresionarEnter = (campo, accion) => campo.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.repeat) return; // tecla mantenida: no encadenar los dos pasos
+    e.preventDefault();
+    accion();
+  });
+  alPresionarEnter(email, () => pass.focus());
+  alPresionarEnter(pass, () => boton.click());
+}
+
 // ── Modal de re-login inline (sin salir de la pantalla actual) ─
 function mostrarModalLogin(mensajeExtra) {
   // Evitar duplicados
@@ -4210,14 +4224,15 @@ function mostrarModalLogin(mensajeExtra) {
       <div style="font-size:22px;font-weight:800;margin-bottom:6px;">Sesión expirada</div>
       <div style="font-size:13px;color:var(--muted);margin-bottom:18px;">${mensajeExtra || 'Tu sesión venció. Ingresa tus credenciales para continuar.'}</div>
       <div style="font-size:11px;color:var(--muted);font-weight:600;margin-bottom:6px;text-transform:uppercase;letter-spacing:.3px;">Email</div>
-      <input id="rl-email" type="email" placeholder="correo@ejemplo.cl" style="width:100%;padding:11px 13px;border-radius:10px;background:rgba(255,255,255,.07);border:.5px solid var(--border);font-size:14px;color:var(--text);outline:none;margin-bottom:9px;font-family:'DM Sans',sans-serif;">
+      <input id="rl-email" type="email" enterkeyhint="next" placeholder="correo@ejemplo.cl" style="width:100%;padding:11px 13px;border-radius:10px;background:rgba(255,255,255,.07);border:.5px solid var(--border);font-size:14px;color:var(--text);outline:none;margin-bottom:9px;font-family:'DM Sans',sans-serif;">
       <div style="font-size:11px;color:var(--muted);font-weight:600;margin-bottom:6px;text-transform:uppercase;letter-spacing:.3px;">Contraseña</div>
-      <input id="rl-pass" type="password" placeholder="••••••••" style="width:100%;padding:11px 13px;border-radius:10px;background:rgba(255,255,255,.07);border:.5px solid var(--border);font-size:14px;color:var(--text);outline:none;margin-bottom:16px;font-family:'DM Sans',sans-serif;">
+      <input id="rl-pass" type="password" enterkeyhint="go" placeholder="••••••••" style="width:100%;padding:11px 13px;border-radius:10px;background:rgba(255,255,255,.07);border:.5px solid var(--border);font-size:14px;color:var(--text);outline:none;margin-bottom:16px;font-family:'DM Sans',sans-serif;">
       <button id="rl-btn" onclick="submitRelogin('${rol}')" style="width:100%;padding:14px;border-radius:12px;background:var(--accent);color:#05120A;font-family:'Syne',sans-serif;font-size:15px;font-weight:700;cursor:pointer;border:none;">Ingresar nuevamente →</button>
       <div id="rl-error" style="color:var(--red);font-size:12px;margin-top:10px;text-align:center;display:none;"></div>
     </div>
   `;
   document.body.appendChild(overlay);
+  _enterEnLogin('rl-email', 'rl-pass', 'rl-btn');
 
   // Auto-focus email
   setTimeout(() => { const el = document.getElementById('rl-email'); if (el) el.focus(); }, 100);
@@ -4417,8 +4432,8 @@ function loginYNavegar(rolDestino) {
       <div style="width:36px;height:4px;background:rgba(255,255,255,.15);border-radius:99px;margin:0 auto 20px;"></div>
       <div style="font-size:18px;font-weight:800;margin-bottom:4px;">${rolDestino === 'tecnico' ? 'Acceso técnicos' : 'Iniciar sesión'}</div>
       <div style="font-size:12px;color:var(--muted);margin-bottom:18px;">Ingresa tus credenciales para continuar</div>
-      <input id="lm-email" type="email" class="inp" placeholder="correo@email.com" style="margin-bottom:10px;">
-      <input id="lm-pass" type="password" class="inp" placeholder="Contraseña" style="margin-bottom:16px;">
+      <input id="lm-email" type="email" enterkeyhint="next" class="inp" placeholder="correo@email.com" style="margin-bottom:10px;">
+      <input id="lm-pass" type="password" enterkeyhint="go" class="inp" placeholder="Contraseña" style="margin-bottom:16px;">
       <button id="lm-btn" class="btn btn-g" onclick="submitLogin('${rolDestino}')">Ingresar →</button>
       <div style="text-align:center;margin-top:10px;font-size:12px;">
         <span onclick="abrirOlvidePassword('${rolDestino}')" style="color:var(--muted);cursor:pointer;text-decoration:underline;">¿Olvidaste tu contraseña?</span>
@@ -4432,6 +4447,7 @@ function loginYNavegar(rolDestino) {
   `;
 
   document.body.appendChild(overlay);
+  _enterEnLogin('lm-email', 'lm-pass', 'lm-btn');
   setTimeout(() => document.getElementById('lm-email')?.focus(), 100);
 }
 

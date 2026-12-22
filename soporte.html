@@ -568,13 +568,18 @@ function renderTarifaCard(s) {
 }
 
 async function decidirTarifa(id, decision) {
-  if (!confirm(decision === 'aprobar' ? '¿Aprobar este ajuste de tarifa?' : '¿Rechazar este ajuste de tarifa?')) return;
+  const ok = await preguntarPanel({
+    titulo: decision === 'aprobar' ? 'Aprobar ajuste' : 'Rechazar ajuste',
+    texto: decision === 'aprobar' ? '¿Aprobar este ajuste de tarifa?' : '¿Rechazar este ajuste de tarifa?',
+    boton: decision === 'aprobar' ? 'Sí, aprobar' : 'Sí, rechazar',
+  });
+  if (ok === null) return;
   try {
     await apiFetch(`/soporte/tarifas/${id}/decidir`, { method: 'PATCH', body: JSON.stringify({ decision }) });
     cargarTarifas();
     cargarDashboard();
   } catch (e) {
-    alert('Error: ' + e.message);
+    avisar('Error: ' + e.message);
   }
 }
 
@@ -634,13 +639,19 @@ async function cargarSec() {
 async function decidirSec(id, decision) {
   let motivo = '';
   if (decision === 'rechazar') {
-    motivo = (prompt('Motivo del rechazo (lo verá el técnico):', 'La foto no se lee bien') || '').trim();
+    motivo = await preguntarPanel({
+      titulo: 'Rechazar certificado', texto: 'Motivo del rechazo (lo verá el técnico):',
+      boton: 'Rechazar', campo: { valor: 'La foto no se lee bien' },
+    });
     if (!motivo) return;
-  } else if (!confirm('¿Aprobar este certificado? El técnico podrá tomar trabajos SEC hasta su fecha de vencimiento.')) return;
+  } else if ((await preguntarPanel({
+    titulo: 'Aprobar certificado', boton: 'Sí, aprobar',
+    texto: '¿Aprobar este certificado? El técnico podrá tomar trabajos SEC hasta su fecha de vencimiento.',
+  })) === null) return;
   try {
     await apiFetch(`/soporte/sec/${id}/decidir`, { method: 'PATCH', body: JSON.stringify({ decision, motivo }) });
     cargarSec(); cargarDashboard();
-  } catch (e) { alert('Error: ' + e.message); }
+  } catch (e) { avisar('Error: ' + e.message); }
 }
 
 // ── Mensajes (consultas de clientes y técnicos) ────────
@@ -706,24 +717,24 @@ async function verMensaje(id) {
         </div>`}
     `);
   } catch (e) {
-    alert('Error: ' + e.message);
+    avisar('Error: ' + e.message);
   }
 }
 
 async function responderMensaje(id) {
   const mensaje = document.getElementById('resp-mensaje').value.trim();
-  if (mensaje.length < 2) { alert('Escribe la respuesta'); return; }
+  if (mensaje.length < 2) { avisar('Escribe la respuesta'); return; }
   try {
     await apiFetch('/soporte/tickets/' + id + '/responder', { method: 'POST', body: JSON.stringify({ mensaje }) });
     cerrarModal(); cargarMensajes(); cargarDashboard();
-  } catch (e) { alert('Error: ' + e.message); }
+  } catch (e) { avisar('Error: ' + e.message); }
 }
 
 async function cerrarMensaje(id) {
   try {
     await apiFetch('/soporte/tickets/' + id + '/cerrar', { method: 'PATCH' });
     cerrarModal(); cargarMensajes(); cargarDashboard();
-  } catch (e) { alert('Error: ' + e.message); }
+  } catch (e) { avisar('Error: ' + e.message); }
 }
 
 function actualizarBadgeDisputas(n) {
@@ -798,11 +809,14 @@ function renderDisputaCard(s) {
 async function resolverDisputa(id, resolucion, montoMaximo) {
   let montoReembolso = null;
   if (resolucion === 'reembolso_parcial') {
-    const input = prompt(`Monto a reembolsar al cliente (máximo ${fmtMonto(montoMaximo)}):`);
+    const input = await preguntarPanel({
+      titulo: 'Reembolso parcial', texto: `Monto a reembolsar al cliente (máximo ${fmtMonto(montoMaximo)}):`,
+      boton: 'Continuar', campo: { placeholder: 'Solo números, ej. 10000' },
+    });
     if (!input) return;
     montoReembolso = parseFloat(input);
     if (!montoReembolso || montoReembolso <= 0 || montoReembolso > montoMaximo) {
-      alert('Monto inválido');
+      avisar('Monto inválido');
       return;
     }
   }
@@ -811,7 +825,7 @@ async function resolverDisputa(id, resolucion, montoMaximo) {
     reembolso_total: `¿Reembolsar el 100% (${fmtMonto(montoMaximo)}) al cliente? El técnico no recibirá este pago.`,
     reembolso_parcial: `¿Reembolsar ${fmtMonto(montoReembolso)} al cliente? El técnico no recibirá este pago.`,
   };
-  if (!confirm(mensajes[resolucion])) return;
+  if ((await preguntarPanel({ titulo: 'Resolver reclamo', texto: mensajes[resolucion], boton: 'Sí, resolver' })) === null) return;
   try {
     await apiFetch(`/soporte/disputas/${id}/resolver`, {
       method: 'PATCH',
@@ -820,7 +834,7 @@ async function resolverDisputa(id, resolucion, montoMaximo) {
     cargarDisputas();
     cargarDashboard();
   } catch (e) {
-    alert('Error: ' + e.message);
+    avisar('Error: ' + e.message);
   }
 }
 
@@ -887,7 +901,7 @@ async function verSolicitud(id) {
       ${chatHtml}
     `);
   } catch (e) {
-    alert('Error: ' + e.message);
+    avisar('Error: ' + e.message);
   }
 }
 
@@ -1360,12 +1374,15 @@ async function verDocumentos(titulo, ids, datos = '') {
 // Solo administradores: aprobar el registro de un técnico nuevo (queda inactivo y no
 // puede ingresar hasta que se apruebe)
 async function aprobarTecnico(id) {
-  if (!confirm('¿Aprobar el registro de este técnico?\n\nPodrá ingresar y tomar trabajos. Revisa antes sus datos y su cuenta bancaria.')) return;
+  if ((await preguntarPanel({
+    titulo: 'Aprobar registro', boton: 'Sí, aprobar',
+    texto: '¿Aprobar el registro de este técnico?\n\nPodrá ingresar y tomar trabajos. Revisa antes sus datos y su cuenta bancaria.',
+  })) === null) return;
   try {
     await apiFetch('/soporte/tecnicos/' + id + '/aprobar', { method: 'PATCH' });
     cargarTecnicos();
   } catch (e) {
-    alert('Error: ' + e.message);
+    avisar('Error: ' + e.message);
   }
 }
 
@@ -1483,7 +1500,7 @@ async function habilitarTecnico(id) {
     await apiFetch('/soporte/tecnicos/' + encodeURIComponent(id) + '/habilitar', { method: 'PATCH' });
     cargarTecnicos();
   } catch (e) {
-    alert('Error: ' + e.message);
+    avisar('Error: ' + e.message);
   }
 }
 
@@ -1503,7 +1520,7 @@ async function verCuentaTecnico(id) {
       <div class="meta" style="margin-top:10px;">Dato sensible: esta consulta queda registrada. Verifica que la cuenta esté a nombre del titular antes de transferir.</div>
     `);
   } catch (e) {
-    alert('Error: ' + e.message);
+    avisar('Error: ' + e.message);
   }
 }
 
@@ -1656,7 +1673,7 @@ async function desbloquearCuenta(id) {
     await apiFetch(`/soporte/cuentas/${id}/desbloquear`, { method: 'PATCH' });
     cargarCuentas();
   } catch (e) {
-    alert('Error: ' + e.message);
+    avisar('Error: ' + e.message);
   }
 }
 
@@ -1665,7 +1682,7 @@ async function toggleCuenta(id, campo, valor) {
     await apiFetch(`/soporte/cuentas/${id}`, { method: 'PATCH', body: JSON.stringify({ [campo]: valor }) });
     cargarCuentas();
   } catch (e) {
-    alert('Error: ' + e.message);
+    avisar('Error: ' + e.message);
   }
 }
 
@@ -1707,6 +1724,30 @@ async function crearCuenta() {
 }
 
 // ── Modal genérico ───────────────────────────────
+// Preguntas y avisos con ventana propia (algunas vistas web cancelan solas confirm(),
+// prompt() y alert()). Devuelve null si se cancela; si no, el texto escrito ('' sin campo).
+function preguntarPanel({ titulo, texto, boton = 'Confirmar', campo = null }) {
+  return new Promise(resolver => {
+    abrirModal(`
+      <h3>${esc(titulo)} <button class="modal-close" id="pp-x">✕</button></h3>
+      <div class="meta" style="margin-bottom:12px;white-space:pre-line;">${esc(texto)}</div>
+      ${campo ? `<input id="pp-campo" class="field-input" maxlength="300" placeholder="${esc(campo.placeholder || '')}" value="${esc(campo.valor || '')}">` : ''}
+      <button class="btn-accent-sm" id="pp-si">${esc(boton)}</button>
+      <button class="btn-ghost" id="pp-no">Cancelar</button>
+    `);
+    const terminar = (valor) => { cerrarModal(); resolver(valor); };
+    document.getElementById('pp-x').onclick = document.getElementById('pp-no').onclick = () => terminar(null);
+    document.getElementById('pp-si').onclick = () => terminar(campo ? document.getElementById('pp-campo').value.trim() : '');
+  });
+}
+function avisar(texto) {
+  abrirModal(`
+    <h3>Aviso <button class="modal-close" onclick="cerrarModal()">✕</button></h3>
+    <div class="meta" style="margin-bottom:12px;">${esc(texto)}</div>
+    <button class="btn-accent-sm" onclick="cerrarModal()">Entendido</button>
+  `);
+}
+
 function abrirModal(html) {
   document.getElementById('modal-root').innerHTML = `
     <div class="modal-overlay" onclick="if(event.target===this) cerrarModal()">

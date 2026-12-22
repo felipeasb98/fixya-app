@@ -7509,13 +7509,15 @@ async function irATecnicos() {
 
     await cargarTecnicosDisponibles(data.solicitud.id);
 
-    // Polling cada 5s mientras espera en cli-tecnicos
+    // Los postulantes llegan por socket; esto es solo el respaldo mientras espera. Cada 30 s
+    // y con la app a la vista: cada 5 s agotaba el límite de consultas del servidor
     clearInterval(window._pollingPostulantes);
     window._pollingPostulantes = setInterval(async () => {
       const sc = document.querySelector('.screen.active');
       if (!sc || sc.id !== 's-cli-tecnicos') { clearInterval(window._pollingPostulantes); return; }
+      if (document.hidden) return;
       await cargarTecnicosDisponibles(data.solicitud.id);
-    }, 5000);
+    }, 30000);
 
     go('cli-tecnicos');
 
@@ -7731,14 +7733,18 @@ function actualizarPosicionTecnico(lat, lng) {
   // Antes de "Voy en camino" la ubicación no se comparte
   if (!tecSalio()) return;
 
-  // Emitir por Socket.io al cliente en tiempo real
+  // El teléfono puede dar una lectura por segundo: se envía como máximo una cada 5 s. La
+  // consulta REST es solo el respaldo sin socket (cada 30 s): el servidor limita cuántas
+  // acepta, y agotarlas dejaba al técnico sin poder marcar "Llegué" ni terminar
   const socket = window._fixya_socket;
-  if (socket && GPS.solicitudId) {
-    socket.emit('tecnico:gps', { lat, lng, solicitudId: GPS.solicitudId });
-  }
+  const porSocket = !!(socket && socket.connected && GPS.solicitudId);
+  if (Date.now() - (GPS._ultimoEnvio || 0) < (porSocket ? 5000 : 30000)) return;
+  GPS._ultimoEnvio = Date.now();
 
-  // API REST como respaldo
-  if (Session.token()) {
+  // Emitir por Socket.io al cliente en tiempo real (el servidor también guarda la posición)
+  if (porSocket) {
+    socket.emit('tecnico:gps', { lat, lng, solicitudId: GPS.solicitudId });
+  } else if (Session.token()) {
     fetch(API + '/tecnicos/gps', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + Session.token() },

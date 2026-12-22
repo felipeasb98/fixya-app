@@ -1346,6 +1346,12 @@ async function aprobarTecnico(id) {
 function celdaActivo(t) {
   const admin = Session.perfil().esAdmin;
   const boton = (texto, fn) => `<button class="btn-ghost" style="margin-top:4px;" onclick="${fn}('${esc(t.id)}')">${texto}</button>`;
+  // Pidieron inhabilitarlo con trabajos en curso: sigue activo hasta que los termine
+  if (t.activo && t.inhabilitarPendienteAt) {
+    return '<span class="pill pill-yellow">Se inhabilita al terminar</span>'
+      + `<br><span style="color:var(--muted);font-size:11px;">${esc(fmtFecha(t.inhabilitarPendienteAt))}${t.inhabilitadoMotivo ? ' · ' + esc(t.inhabilitadoMotivo) : ''}</span>`
+      + (admin ? '<br>' + boton('Anular', 'habilitarTecnico') : '');
+  }
   if (t.activo) return '<span class="pill pill-green">Sí</span>' + (admin ? '<br>' + boton('Inhabilitar', 'inhabilitarTecnico') : '');
   if (t.inhabilitadoAt) {
     return '<span class="pill pill-red">Inhabilitado</span>'
@@ -1390,13 +1396,15 @@ async function abrirAccionTecnico(id, accion) {
   if (!document.querySelector('#accion-tec[data-n="' + n + '"]')) return; // se cerró o se abrió otra ventana
 
   if (accion === 'inhabilitar') {
+    const conTrabajos = imp.enCurso.length > 0;
     abrirModal(cabecera + `
-      <p style="font-size:13px;line-height:1.5;">No podrá ingresar ni recibir trabajos nuevos, se cierran sus sesiones y se retiran sus ofertas abiertas. Los pedidos que ya terminó y sus pagos no cambian. Puedes volver a habilitarlo cuando quieras.</p>
-      ${imp.enCurso.length ? cajaAviso(`Tiene trabajos en curso: ${listaCodigos(imp.enCurso)}.<br>Si lo inhabilitas no podrá terminarlos: esos pedidos quedarán sin técnico y habrá que resolverlos a mano.
-        <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;color:var(--text);"><input type="checkbox" id="ac-forzar" style="margin-top:3px;"> Lo entiendo y quiero inhabilitarlo igual</label>`) : ''}
+      <p style="font-size:13px;line-height:1.5;">${conTrabajos
+        ? 'Desde ahora no recibe trabajos nuevos y se retiran sus ofertas abiertas. Cuando termine lo que tiene, se cierran sus sesiones y no podrá ingresar. Sus pagos no cambian.'
+        : 'No podrá ingresar ni recibir trabajos nuevos, se cierran sus sesiones y se retiran sus ofertas abiertas. Los pedidos que ya terminó y sus pagos no cambian. Puedes volver a habilitarlo cuando quieras.'}</p>
+      ${conTrabajos ? cajaAviso(`Tiene trabajos en curso: ${listaCodigos(imp.enCurso)}.<br>Se inhabilitará cuando los termine. Puedes anularlo antes.`, false) : ''}
       <label style="font-size:12px;color:var(--muted);">Motivo (queda registrado)</label>
       <textarea id="ac-motivo" class="field-input" rows="3" maxlength="300" style="margin-top:4px;margin-bottom:0;resize:vertical;"></textarea>
-      ${botonesAccion('ac-ok', 'Inhabilitar', `confirmarInhabilitar('${esc(id)}')`, false)}`);
+      ${botonesAccion('ac-ok', conTrabajos ? 'Inhabilitar al terminar' : 'Inhabilitar', `confirmarInhabilitar('${esc(id)}')`, false)}`);
     return;
   }
 
@@ -1439,12 +1447,10 @@ async function ejecutarAccion(promesa) {
 
 async function confirmarInhabilitar(id) {
   const motivo = document.getElementById('ac-motivo').value.trim();
-  const casilla = document.getElementById('ac-forzar');
   const err = document.getElementById('ac-err');
   if (motivo.length < 5) { err.textContent = 'Escribe el motivo (mínimo 5 letras)'; return; }
-  if (casilla && !casilla.checked) { err.textContent = 'Marca la casilla para confirmar que lo entiendes'; return; }
   const hecho = await ejecutarAccion(() => apiFetch('/soporte/tecnicos/' + encodeURIComponent(id) + '/inhabilitar',
-    { method: 'PATCH', body: JSON.stringify({ motivo, forzar: !!casilla }) }));
+    { method: 'PATCH', body: JSON.stringify({ motivo }) }));
   if (hecho) cargarTecnicos();
 }
 

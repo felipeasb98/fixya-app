@@ -2385,7 +2385,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
 </div>
 </div>
 
-<script data-cfasync="false" src="/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"></script><script>
+<script>
 function getUrgencia() {
   if (typeof schedModo === 'undefined') return 'normal';
   if (schedModo === 'emergencia') return 'emergencia';
@@ -2583,7 +2583,7 @@ function _agregarFotoAGaleria(dataUrl, file) {
   if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
 
   // Timestamp
-  var ts = new Date().toLocaleTimeString('es-CL', {hour:'2-digit', minute:'2-digit'});
+  var ts = horaCorta(new Date()); // 24 h, como el resto de la app
   if (tsLabel) tsLabel.textContent = '✓ ' + _fotosGuardadas.filter(Boolean).length + ' foto(s) · ' + ts + ' hrs';
 
   // Guardar (vista previa local) y subir al backend en segundo plano
@@ -2873,8 +2873,25 @@ function setModo(m) {
 
   const picker = document.getElementById('agenda-picker');
   if (picker) picker.style.display = m === 'agenda' ? 'block' : 'none';
+  if (m === 'agenda') ajustarBloqueVigente();
 
   updCot();
+}
+
+// El horario que viene marcado no puede ser uno que ya pasó: se toma el siguiente de hoy
+// o, si no queda ninguno, mañana (misma regla que valida al enviar el pedido)
+function ajustarBloqueVigente() {
+  const bloques = ['08:00–12:00', '12:00–16:00', '16:00–20:00', '20:00–23:00'];
+  const vigente = (b) => { const fin = new Date(schedFecha); fin.setHours(parseInt(b.split('–')[1], 10), 0, 0, 0); return fin > new Date(); };
+  if (vigente(schedBloque)) return;
+  let i = bloques.findIndex(vigente);
+  if (i < 0) {
+    const manana = document.querySelectorAll('#dias-btns .chip-dia')[1];
+    if (manana) selDia(manana, 'Mañana');
+    i = Math.max(bloques.findIndex(vigente), 0);
+  }
+  const chip = document.querySelectorAll('#bloques-btns .chip-bloque')[i];
+  if (chip) selBloque(chip, bloques[i]);
 }
 
 const DIAS_NOMBRE = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];

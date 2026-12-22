@@ -841,7 +841,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
   </div>
   <div style="display:flex;gap:8px;">
     <button class="btn btn-ghost btn-sm" onclick="tecnicoRechazarTrabajo()" style="flex:1;">✗ Rechazar</button>
-    <button class="btn btn-g" data-enter id="btn-tec-aceptar" onclick="tecAceptarYPartir()" style="flex:2;">✓ Aceptar →</button>
+    <button class="btn btn-g" id="btn-tec-aceptar" onclick="tecAceptarYPartir()" style="flex:2;">✓ Aceptar →</button>
   </div>
 </div>
 </div>
@@ -936,7 +936,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     <div style="font-size:10px;color:rgba(255,77,109,.6);">📌 Precio tabla FixYa — no modificable</div>
   </div>
   <div style="padding:9px 12px;background:rgba(255,255,255,.04);border-radius:10px;font-size:12px;color:var(--muted);margin-bottom:12px;">⏱️ El cliente tiene <strong style="color:var(--text);">30 min</strong> para responder. Sin respuesta → puedes retirarte sin penalización.</div>
-  <button class="btn btn-r" data-enter onclick="envFalt()">Enviar solicitud al cliente →</button>
+  <button class="btn btn-r" onclick="envFalt()">Enviar solicitud al cliente →</button>
 </div>
 </div>
 
@@ -1017,7 +1017,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
   <div style="text-align:center;margin-bottom:8px;font-size:13px;font-weight:700;">¿Cómo fue el cliente?</div>
   <div class="stars" id="stars-tec"><div class="star" onclick="rateTec(1)">☆</div><div class="star" onclick="rateTec(2)">☆</div><div class="star" onclick="rateTec(3)">☆</div><div class="star" onclick="rateTec(4)">☆</div><div class="star" onclick="rateTec(5)">☆</div></div>
   <textarea class="inp" style="height:75px;resize:none;margin-bottom:12px;" placeholder="Comentario opcional..."></textarea>
-  <button class="btn btn-g" data-enter onclick="go('tec-home')">Enviar y volver al inicio →</button>
+  <button class="btn btn-g" onclick="go('tec-home')">Enviar y volver al inicio →</button>
 </div>
 </div>
 
@@ -1079,7 +1079,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
         placeholder="+56 9 XXXX XXXX">
       <div style="display:flex;gap:8px;">
         <button class="btn btn-ghost btn-sm" onclick="cancelEditTelTec()">Cancelar</button>
-        <button class="btn btn-a btn-sm" style="flex:1;" data-enter onclick="guardarTelTec()">Guardar</button>
+        <button class="btn btn-a btn-sm" style="flex:1;" onclick="guardarTelTec()">Guardar</button>
       </div>
     </div>
 
@@ -1157,7 +1157,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     <div class="lbl" style="margin-bottom:6px;">N° de licencia o certificado <span style="color:var(--muted);font-weight:400;">(opcional)</span></div>
     <input id="sec-numero" type="text" class="inp" maxlength="40" placeholder="Ej: 1234567" style="width:100%;margin-bottom:10px;">
     <div id="sec-error" style="font-size:12px;color:var(--red);min-height:16px;margin-bottom:8px;"></div>
-    <button data-enter id="sec-enviar" class="btn btn-g" style="margin-bottom:16px;" onclick="enviarSec()">Enviar a revisión →</button>
+    <button id="sec-enviar" class="btn btn-g" style="margin-bottom:16px;" onclick="enviarSec()">Enviar a revisión →</button>
   </div>
 
   <!-- PROCESO DE VERIFICACIÓN -->
@@ -1755,7 +1755,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     📦 Materiales no incluidos · El cliente provee pintura, rodillo y bandeja · FixYa no cubre diferencias de color
   </div>
 
-  <button class="btn btn-a" data-enter id="btn-confirm-pintura" onclick="confirmPintura()">Continuar →</button>
+  <button class="btn btn-a" id="btn-confirm-pintura" onclick="confirmPintura()">Continuar →</button>
 </div>
 </div>
 
@@ -1806,7 +1806,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     <div id="dir-favoritas-lista"></div>
   </div>
 
-  <button class="btn btn-a" data-enter id="btn-dir-continuar" onclick="confirmarDireccion()" style="opacity:.4;" disabled>Continuar →</button>
+  <button class="btn btn-a" id="btn-dir-continuar" onclick="confirmarDireccion()" style="opacity:.4;" disabled>Continuar →</button>
 </div>
 </div>
 
@@ -1847,7 +1847,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     <span style="color:var(--muted);">Si rechazas, el técnico puede seguir con el precio original o retirarse. Si se retira, se cobra un <strong style="color:var(--white);">cargo de visita de $5.000</strong> y se te devuelve el resto.</span>
   </div>
 
-  <button class="btn btn-a" data-enter id="btn-ir-tecnicos" onclick="irATecnicos()" style="opacity:.4;" disabled>Ver técnicos disponibles →</button>
+  <button class="btn btn-a" id="btn-ir-tecnicos" onclick="irATecnicos()" style="opacity:.4;" disabled>Ver técnicos disponibles →</button>
 </div>
 </div>
 
@@ -1895,7 +1895,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     ⏱️ Cuando le llegue al cliente, tiene <strong style="color:var(--white);">10 minutos</strong> para responder. Si rechaza o no responde, puedes retirarte sin penalización.
   </div>
 
-  <button class="btn btn-a" data-enter id="btn-enviar-mod" onclick="enviarModTarifa()" style="margin-bottom:8px;opacity:.4;" disabled>Enviar a revisión de FixYa →</button>
+  <button class="btn btn-a" id="btn-enviar-mod" onclick="enviarModTarifa()" style="margin-bottom:8px;opacity:.4;" disabled>Enviar a revisión de FixYa →</button>
   <button class="btn btn-r btn-sm" style="width:100%;" onclick="cancelarTrabajo()">Cancelar y retirarme sin penalización</button>
 </div>
 </div>
@@ -1930,7 +1930,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
       <div style="font-size:12px;font-weight:700;color:var(--accent2);">Agregar foto</div>
     </div>
 
-    <button class="btn btn-a" data-enter id="btn-enviar-respuesta-disputa" onclick="enviarRespuestaDisputa()">Enviar mi versión →</button>
+    <button class="btn btn-a" id="btn-enviar-respuesta-disputa" onclick="enviarRespuestaDisputa()">Enviar mi versión →</button>
   </div>
 </div>
 </div>
@@ -2123,7 +2123,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     <div class="star" onclick="rateCli(5)">☆</div>
   </div>
   <textarea class="inp" id="cli-rating-comment" style="height:75px;resize:none;margin-bottom:12px;" placeholder="Comentario opcional..."></textarea>
-  <button class="btn btn-g" data-enter onclick="enviarCalificacionCliente()">Enviar calificación →</button>
+  <button class="btn btn-g" onclick="enviarCalificacionCliente()">Enviar calificación →</button>
   <div style="text-align:center;padding:12px 0 4px;cursor:pointer;font-size:12px;color:var(--muted);text-decoration:underline;" onclick="omitirCalificacionCliente()">Omitir</div>
   <div style="text-align:center;padding:4px 0 4px;cursor:pointer;font-size:12px;color:var(--red);text-decoration:underline;" onclick="go('cli-disputar')">¿Problema con el trabajo? Repórtalo</div>
 </div>
@@ -2149,7 +2149,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
   <div class="lbl">¿Qué pasó?</div>
   <textarea class="inp" id="disputa-motivo" style="height:100px;resize:none;margin-bottom:14px;" placeholder="Describe el problema con el trabajo..."></textarea>
 
-  <button class="btn btn-r" data-enter id="btn-enviar-disputa" onclick="enviarDisputa()">Enviar reporte →</button>
+  <button class="btn btn-r" id="btn-enviar-disputa" onclick="enviarDisputa()">Enviar reporte →</button>
 </div>
 </div>
 
@@ -2231,7 +2231,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
         placeholder="+56 9 XXXX XXXX">
       <div style="display:flex;gap:8px;">
         <button class="btn btn-ghost btn-sm" onclick="cancelEditTel()">Cancelar</button>
-        <button class="btn btn-a btn-sm" style="flex:1;" data-enter onclick="guardarTel()">Guardar</button>
+        <button class="btn btn-a btn-sm" style="flex:1;" onclick="guardarTel()">Guardar</button>
       </div>
     </div>
 
@@ -4195,10 +4195,10 @@ function _mensajeError(d) {
   return 'Error en la solicitud';
 }
 
-// Enter en los formularios: pasa al siguiente campo y, en el último, presiona el botón de la
-// acción (el marcado con data-enter en el mismo formulario; si está deshabilitado no hace nada).
-// En los cuadros de texto largos, Shift+Enter sigue siendo salto de línea.
-const CAMPOS_ENTER = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]),select,textarea';
+// Enter en los formularios de registro e ingreso: pasa al siguiente campo y, en el último,
+// presiona el botón (el marcado con data-enter en el mismo formulario; si está deshabilitado no
+// hace nada). Los demás formularios no lo llevan, y los cuadros de texto no se tocan.
+const CAMPOS_ENTER = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]),select';
 const _seVe = el => el.getClientRects().length > 0;
 const _camposDe = caja => [...caja.querySelectorAll(CAMPOS_ENTER)].filter(c => _seVe(c) && !c.disabled && !c.readOnly);
 
@@ -6014,7 +6014,7 @@ function abrirModalCuenta() {
     '<input id="cb-numero" class="inp" type="text" inputmode="numeric" autocomplete="off" placeholder="' + (c ? 'Número completo para actualizar' : 'Número de cuenta') + '" style="' + estilo + '">' +
     '<input id="cb-email" class="inp" type="email" placeholder="Email para el comprobante (opcional)" value="' + _escHtml((c && c.emailBanco) || '') + '" style="' + estilo + '">' +
     '<div id="cb-error" style="font-size:12px;color:var(--red);min-height:16px;margin-bottom:8px;"></div>' +
-    '<button data-enter id="cb-guardar" class="btn btn-g" style="margin-bottom:8px;">Guardar cuenta</button>' +
+    '<button id="cb-guardar" class="btn btn-g" style="margin-bottom:8px;">Guardar cuenta</button>' +
     '<button class="btn btn-ghost" onclick="document.getElementById(\'modal-cuenta\').remove()">Cancelar</button>');
   document.getElementById('cb-guardar').onclick = guardarCuentaBancaria;
 }
@@ -6208,7 +6208,7 @@ function _soporteNueva() {
     '<select id="sop-asunto" class="inp" style="' + estilo + '"><option value="">¿Sobre qué es?</option>' + ASUNTOS_SOPORTE.map(a => '<option>' + _escHtml(a) + '</option>').join('') + '</select>' +
     '<textarea id="sop-texto" class="inp" maxlength="2000" placeholder="Cuéntanos qué pasó" style="' + estilo + 'height:110px;resize:none;"></textarea>' +
     '<div id="sop-error" style="font-size:12px;color:var(--red);min-height:16px;margin-bottom:8px;"></div>' +
-    '<button data-enter id="sop-enviar" class="btn btn-g" style="margin-bottom:8px;">Enviar a soporte</button>' +
+    '<button id="sop-enviar" class="btn btn-g" style="margin-bottom:8px;">Enviar a soporte</button>' +
     '<button id="sop-volver" class="btn btn-ghost">Volver</button>');
   hoja.querySelector('#sop-volver').onclick = abrirSoporte;
   hoja.querySelector('#sop-enviar').onclick = async () => {
@@ -6246,7 +6246,7 @@ async function _soporteVer(id) {
     (cerrada ? '<div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Esta consulta está cerrada. Si necesitas más ayuda, abre una nueva.</div>'
       : '<textarea id="sop-resp" class="inp" maxlength="2000" placeholder="Escribe tu respuesta" style="width:100%;height:64px;resize:none;margin-bottom:8px;"></textarea>' +
         '<div id="sop-error" style="font-size:12px;color:var(--red);min-height:16px;margin-bottom:6px;"></div>' +
-        '<button data-enter id="sop-enviar" class="btn btn-g" style="margin-bottom:8px;">Enviar</button>') +
+        '<button id="sop-enviar" class="btn btn-g" style="margin-bottom:8px;">Enviar</button>') +
     '<div style="display:flex;gap:8px;"><button id="sop-volver" class="btn btn-ghost" style="flex:1;">← Volver</button>' +
     (cerrada ? '' : '<button id="sop-cerrar-consulta" class="btn btn-ghost" style="flex:1;">Cerrar consulta</button>') + '</div>');
   hoja.querySelector('#sop-volver').onclick = abrirSoporte;
@@ -8644,7 +8644,7 @@ function pedirMotivoRetiro(mensaje) {
       '</div>' +
       '<textarea data-detalle maxlength="200" rows="2" placeholder="Cuéntanos más (opcional)" style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1.5px solid var(--border);background:var(--card2);color:inherit;font-family:inherit;font-size:13px;resize:none;margin-bottom:8px;"></textarea>' +
       '<div style="font-size:11px;color:var(--muted);margin-bottom:12px;">Queda registrado el motivo y dónde estás al retirarte.</div>' +
-      '<button data-enter data-si class="btn btn-r" style="margin-bottom:8px;" disabled>Sí, retirarme</button>' +
+      '<button data-si class="btn btn-r" style="margin-bottom:8px;" disabled>Sí, retirarme</button>' +
       '<button data-no style="width:100%;padding:12px;border-radius:12px;background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.13);color:rgba(240,244,255,.8);font-family:\'Syne\',sans-serif;font-size:14px;font-weight:700;cursor:pointer;">Volver</button>' +
       '</div>';
     overlay.querySelector('[data-mensaje]').textContent = mensaje;

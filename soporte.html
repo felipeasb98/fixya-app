@@ -701,7 +701,7 @@ async function verMensaje(id) {
       ${cerrado ? '<div class="meta">Consulta cerrada.</div>' : `
         <textarea id="resp-mensaje" class="field-input" style="height:80px;resize:none;" placeholder="Escribe la respuesta"></textarea>
         <div class="actions">
-          <button class="btn-accent-sm" data-enter onclick="responderMensaje('${t.id}')">Responder</button>
+          <button class="btn-accent-sm" onclick="responderMensaje('${t.id}')">Responder</button>
           <button class="btn-ghost" onclick="cerrarMensaje('${t.id}')">Cerrar consulta</button>
         </div>`}
     `);
@@ -943,7 +943,7 @@ function abrirRevision(id) {
       <option value="30">No puede postular por 30 días</option>
     </select>
     ${CAMPO_NOTA}
-    <button class="btn-accent-sm" data-enter onclick="guardarSancion('${esc(id)}', 'revision')">Guardar decisión</button>
+    <button class="btn-accent-sm" onclick="guardarSancion('${esc(id)}', 'revision')">Guardar decisión</button>
     <div id="sn-err" class="err-box"></div>
   `);
 }
@@ -955,7 +955,7 @@ function abrirLevantar(id) {
     <div class="meta" style="margin:12px 0 6px;font-weight:700;">Antecedentes</div>
     <div style="max-height:150px;overflow-y:auto;margin-bottom:12px;">${historialSancion(t)}</div>
     ${CAMPO_NOTA}
-    <button class="btn-accent-sm" data-enter onclick="guardarSancion('${esc(id)}', 'levantar')">Levantar suspensión</button>
+    <button class="btn-accent-sm" onclick="guardarSancion('${esc(id)}', 'levantar')">Levantar suspensión</button>
     <div id="sn-err" class="err-box"></div>
   `);
 }
@@ -1370,7 +1370,7 @@ const botonesAccion = (okId, okTexto, okOnclick, okDeshabilitado) => `
   <div class="err-box" id="ac-err"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
     <button class="btn-ghost" onclick="cerrarModal()">Cancelar</button>
-    <button class="btn-danger" data-enter id="${okId}" onclick="${okOnclick}" ${okDeshabilitado ? 'disabled style="opacity:.5;"' : ''}>${okTexto}</button>
+    <button class="btn-danger" id="${okId}" onclick="${okOnclick}" ${okDeshabilitado ? 'disabled style="opacity:.5;"' : ''}>${okTexto}</button>
   </div>`;
 
 async function abrirAccionTecnico(id, accion) {
@@ -1544,7 +1544,7 @@ function pedirTransferido(tecnicoId) {
     <h3>Marcar como transferido <button class="modal-close" onclick="cerrarModal()">✕</button></h3>
     <div class="meta" style="margin-bottom:12px;">Confirma que ya transferiste <strong>${fmtMonto(total)}</strong> a ${esc(lista[0].tecnico?.nombre || '—')} (${lista.length} pago${lista.length > 1 ? 's' : ''}). Esto solo deja el registro: no mueve dinero y avisa al técnico.</div>
     <input id="tr-ref" class="field-input" maxlength="100" placeholder="N° de operación (opcional)">
-    <button class="btn-accent-sm" data-enter id="tr-btn" onclick="confirmarTransferido('${esc(tecnicoId)}')">Sí, ya transferí</button>
+    <button class="btn-accent-sm" id="tr-btn" onclick="confirmarTransferido('${esc(tecnicoId)}')">Sí, ya transferí</button>
     <div id="tr-err" class="err-box"></div>
   `);
 }
@@ -1690,10 +1690,10 @@ function abrirModal(html) {
 function cerrarModal() { document.getElementById('modal-root').innerHTML = ''; }
 
 // ── Enter en los formularios ─────────────────────
-// Pasa al siguiente campo y, en el último, presiona el botón de la acción (el marcado con
-// data-enter en el mismo formulario; si está deshabilitado no hace nada).
-// En los cuadros de texto largos, Shift+Enter sigue siendo salto de línea.
-const CAMPOS_ENTER = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]),select,textarea';
+// Solo en el ingreso y en "Nueva cuenta": pasa al siguiente campo y, en el último, presiona el
+// botón (el marcado con data-enter en el mismo formulario; si está deshabilitado no hace nada).
+// Los demás formularios no lo llevan, y los cuadros de texto no se tocan.
+const CAMPOS_ENTER = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]),select';
 const _seVe = el => el.getClientRects().length > 0;
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;

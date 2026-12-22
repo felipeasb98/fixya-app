@@ -1896,7 +1896,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
   </div>
 
   <button class="btn btn-a" id="btn-enviar-mod" onclick="enviarModTarifa()" style="margin-bottom:8px;opacity:.4;" disabled>Enviar a revisión de FixYa →</button>
-  <button class="btn btn-r btn-sm" style="width:100%;" onclick="cancelarTrabajo()">Cancelar y retirarme sin penalización</button>
+  <button class="btn btn-r btn-sm" id="btn-retiro-tarifa" style="width:100%;display:none;" onclick="cancelarTrabajo()">Cancelar y retirarme sin penalización</button>
 </div>
 </div>
 
@@ -3410,6 +3410,20 @@ function poblarTecModTarifa() {
   const input = document.getElementById('nueva-tarifa');
   if (input) input.value = Math.round(original * 1.2);
   updNuevaTarifa();
+  actualizarBotonRetiro();
+}
+
+// Retirarse sin penalización solo se puede si el ajuste no prosperó (rechazado, o el cliente
+// no respondió): el botón se muestra cuando el servidor lo permite
+function actualizarBotonRetiro() {
+  const btn = document.getElementById('btn-retiro-tarifa');
+  if (!btn) return;
+  btn.style.display = 'none';
+  const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+  if (!sol.id) return;
+  apiFetch('/solicitudes/' + sol.id + '/cancelacion')
+    .then(v => { if (v.permitido && v.porTarifa) btn.style.display = ''; })
+    .catch(() => {});
 }
 // enviarModTarifa — redefinida en módulo de estados del trabajo
 // cancelarTrabajo — redefinida en módulo de estados del trabajo
@@ -5305,7 +5319,7 @@ async function pintarCliEnEjecucion() {
     if (!s || getSolicitudActiva().id !== id) return;
     if (s.tecnico?.nombre && quien) quien.textContent = s.tecnico.nombre + ' está trabajando';
     if (s.trabajoInicioAt && inicio) {
-      inicio.textContent = 'Inicio: ' + new Date(s.trabajoInicioAt).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }) + ' hrs';
+      inicio.textContent = 'Inicio: ' + horaCorta(s.trabajoInicioAt) + ' hrs';
     }
   } catch {}
 }
@@ -7011,6 +7025,7 @@ function conectarSocket() {
       // Puede rechazarlo FixYa o el cliente: el texto del servidor dice quién
       const detalle = data?.cuerpo || 'No se aprobó el ajuste';
       showError('❌ ' + detalle);
+      if (document.querySelector('#s-tec-mod-tarifa.active')) actualizarBotonRetiro();
     });
 
     socket.on('notif:disputa_abierta', (data) => {
@@ -7249,7 +7264,7 @@ async function _handleFotoSolReal(input) {
       grid.firstElementChild.innerHTML = '';
       grid.firstElementChild.appendChild(img);
     }
-    const ts = new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+    const ts = horaCorta(new Date());
     const tsEl = fotoOk.querySelector('div[style*="accent"]');
     if (tsEl) tsEl.textContent = '✓ Foto lista · Timestamp: ' + ts + ' hrs';
     fotoOk.style.display = 'block';
@@ -7338,7 +7353,7 @@ async function _handleFotoModReal(input) {
   }
 
   if (fotoOk) {
-    const ts = new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+    const ts = horaCorta(new Date());
     fotoOk.textContent = '✓ Foto subida · ' + ts + ' hrs';
   }
   modFotoSubida = true;
@@ -9060,7 +9075,7 @@ async function confMats() {
   if (el('cli-ej-tecnico')) el('cli-ej-tecnico').textContent = (sol.tecnicoNombre || 'Tu técnico') + ' está trabajando';
   if (el('cli-ej-trabajo')) el('cli-ej-trabajo').textContent = sol.trabajo || '—';
   if (el('cli-ej-mo')) el('cli-ej-mo').textContent = sol.total ? '$' + Number(sol.total).toLocaleString('es-CL') : '—';
-  const hora = new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+  const hora = horaCorta(new Date());
   if (el('cli-ej-inicio')) el('cli-ej-inicio').textContent = 'Inicio: ' + hora + ' hrs';
 
   go('cli-en-ejecucion');

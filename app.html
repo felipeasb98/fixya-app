@@ -5386,16 +5386,36 @@ function seguirSolicitudNueva(anterior, id, codigo) {
   return nueva;
 }
 
-// Un cambio de tarifa sin responder tiene plazo: ese pedido pasa a la tarjeta del inicio
-// aunque no sea el activo (con la app cerrada no llega el aviso). Solo estando en el inicio:
-// en otras pantallas se actúa sobre el pedido activo y no se puede cambiar
-async function activarAjustePendiente() {
+// La tarjeta del inicio muestra un solo pedido. Un cambio de tarifa sin responder tiene plazo
+// y va primero (con la app cerrada no llega el aviso); si el pedido activo ya terminó o no
+// hay, pasa el siguiente en curso. Solo estando en el inicio: en otras pantallas se actúa
+// sobre el pedido activo y no se puede cambiar
+async function elegirPedidoDelInicio() {
   const enInicio = () => !!document.querySelector('#s-cli-home.active');
   if (!enInicio()) return;
   try {
-    const data = await apiFetch('/solicitudes/mis-solicitudes?limit=10');
-    const p = (data?.solicitudes || []).find(s => s.estado === 'EN_TRABAJO' && s.modTarifaEstado === 'pendiente');
-    if (p && enInicio()) activarSolicitud(p.id);
+    const data = await apiFetch('/solicitudes/mis-solicitudes?limit=50');
+    if (!enInicio()) return;
+    const lista = data?.solicitudes || [];
+    const actual = getSolicitudActiva().id;
+    const orden = ['EN_CAMINO','EN_TRABAJO','CONFIRMADO','ESPERANDO_CONF','CON_POSTULANTES','PENDIENTE'];
+    let p = lista.find(s => s.estado === 'EN_TRABAJO' && s.modTarifaEstado === 'pendiente');
+    if (!p) {
+      const a = lista.find(s => s.id === actual);
+      // Sigue en curso, o el técnico canceló y la tarjeta sigue sola a la copia nueva
+      if (a && (orden.includes(a.estado) || a.reemplazadaPorId)) return;
+      p = orden.map(e => lista.find(s => s.estado === e)).find(Boolean);
+    }
+    if (!p || p.id === actual) return;
+    localStorage.setItem('fx_solicitud_activa', JSON.stringify({
+      id: p.id, estado: p.estado, codigo: p.codigo, trabajo: p.trabajo,
+      total: p.totalFinal || p.totalEstimado,
+      agendado: !!p.agendado,
+      fechaAgendada: p.fechaAgendada ? formatFechaCompleta(new Date(p.fechaAgendada)) : null,
+      bloqueAgendado: p.bloqueHorario || null,
+      tecnicoId: p.tecnicoId || undefined,
+      tecnicoNombre: p.tecnico?.nombre,
+    }));
   } catch {}
 }
 
@@ -5406,7 +5426,7 @@ function clientePuedeCancelar(estado) {
 
 // ── Mostrar/ocultar card de solicitud activa en cli-home ──────
 async function actualizarCardSolActiva() {
-  await activarAjustePendiente();
+  await elegirPedidoDelInicio();
   let sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
   const container = document.getElementById('cli-home-sol-activa');
   if (!container) return;

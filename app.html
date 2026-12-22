@@ -2880,15 +2880,20 @@ function setModo(m) {
 
 // El horario que viene marcado no puede ser uno que ya pasó: se toma el siguiente de hoy
 // o, si no queda ninguno, mañana (misma regla que valida al enviar el pedido)
+function bloqueVigente(b) {
+  const fin = new Date(schedFecha);
+  fin.setHours(parseInt(b.split('–')[1], 10), 0, 0, 0);
+  return fin > new Date();
+}
+
 function ajustarBloqueVigente() {
   const bloques = ['08:00–12:00', '12:00–16:00', '16:00–20:00', '20:00–23:00'];
-  const vigente = (b) => { const fin = new Date(schedFecha); fin.setHours(parseInt(b.split('–')[1], 10), 0, 0, 0); return fin > new Date(); };
-  if (vigente(schedBloque)) return;
-  let i = bloques.findIndex(vigente);
+  if (bloqueVigente(schedBloque)) return;
+  let i = bloques.findIndex(bloqueVigente);
   if (i < 0) {
     const manana = document.querySelectorAll('#dias-btns .chip-dia')[1];
     if (manana) selDia(manana, 'Mañana');
-    i = Math.max(bloques.findIndex(vigente), 0);
+    i = Math.max(bloques.findIndex(bloqueVigente), 0);
   }
   const chip = document.querySelectorAll('#bloques-btns .chip-bloque')[i];
   if (chip) selBloque(chip, bloques[i]);
@@ -2927,6 +2932,7 @@ function selDia(el, dia, offset) {
   schedFechaCompleta = formatFechaCompleta(d);
   document.querySelectorAll('#dias-btns .chip-dia').forEach(c => c.classList.remove('on'));
   el.classList.add('on');
+  ajustarBloqueVigente(); // al volver a "Hoy" no puede quedar un bloque que ya terminó
   updAgendaLabel();
   updCot();
 }
@@ -2939,6 +2945,7 @@ function selDiaCalendario(dia, mes, anio) {
   document.querySelectorAll('#dias-btns .chip-dia').forEach(c => c.classList.remove('on'));
   document.getElementById('chip-cal').classList.add('on');
   renderCalendario();
+  ajustarBloqueVigente();
   updAgendaLabel();
   updCot();
 }
@@ -2952,6 +2959,8 @@ function formatFechaCompleta(d) {
 }
 
 function selBloque(el, bloque) {
+  // La misma regla que al enviar el pedido, avisada en el momento de elegir
+  if (!bloqueVigente(bloque)) { showError('Ese bloque horario ya pasó. Elige otro día u horario.'); return; }
   schedBloque = bloque;
   document.querySelectorAll('#bloques-btns .chip-bloque').forEach(c => c.classList.remove('on'));
   el.classList.add('on');

@@ -6720,6 +6720,8 @@ function conectarSocketCliente() {
       socket.onAny((evento) => { if (String(evento).startsWith('notif:')) refrescarNotifs('cli'); });
     }
 
+    socket.on('tecnico:ubicacion', (data) => moverTecnicoEnMapa(data || {}));
+
     socket.on('connect_error', async (err) => {
       console.warn('[FixYa] Error socket cliente:', err.message);
       const esTokenError = err.message && (
@@ -7811,7 +7813,9 @@ let _mapaCliente = null;
 let _markerTecnicoCliente = null;
 
 function iniciarMapaCliente() {
-  const contenedor = document.getElementById('mapa-cliente-tracking') || document.getElementById('mapa-cliente-encamino');
+  // Cada pantalla tiene su mapa y las dos existen siempre en la página: va el de la que se ve
+  const enRevision = !!document.querySelector('#s-cli-verificar-mat.active');
+  const contenedor = document.getElementById(enRevision ? 'mapa-cliente-tracking' : 'mapa-cliente-encamino');
   if (!contenedor) return;
 
   // Limpiar el placeholder antes de inicializar el mapa
@@ -7819,8 +7823,17 @@ function iniciarMapaCliente() {
   contenedor.style.display = 'block';
   contenedor.style.background = 'var(--card2)';
 
-  cargarGoogleMaps(() => {
-    const solicitudActiva = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
+  cargarGoogleMaps(async () => {
+    let solicitudActiva = getSolicitudActiva();
+    // La sala se toma al conectar: si el pedido activo cambió, hay que entrar a la suya
+    if (solicitudActiva.id && window._fixya_socket?.connected) window._fixya_socket.emit('solicitud:join', solicitudActiva.id);
+    // Abierto desde el inicio o el historial, la dirección puede no estar guardada todavía
+    if (solicitudActiva.latCliente == null && solicitudActiva.id) {
+      try {
+        const s = (await apiFetch('/solicitudes/' + solicitudActiva.id))?.solicitud;
+        if (s && s.latitud != null) solicitudActiva = { ...solicitudActiva, latCliente: s.latitud, lngCliente: s.longitud };
+      } catch {}
+    }
     const centro = {
       lat: solicitudActiva.latCliente || solicitudActiva.latitud || -33.4489,
       lng: solicitudActiva.lngCliente || solicitudActiva.longitud || -70.6693,
@@ -7846,37 +7859,41 @@ function iniciarMapaCliente() {
     _markerTecnicoCliente = new google.maps.Marker({
       position: centro,
       map: _mapaCliente,
+      visible: false, // hasta que llegue su posición
       title: 'Técnico en camino',
       icon: { url: 'https://maps.google.com/mapfiles/ms/icons/green-dot.png', scaledSize: new google.maps.Size(40, 40) },
     });
-
-    // Escuchar actualizaciones GPS del técnico via socket
-    const socket = window._fixya_socket;
-    if (socket) {
-      socket.off('tecnico:ubicacion');
-      let ultimaConsulta = 0;
-      socket.on('tecnico:ubicacion', (data) => {
-        const pos = { lat: data.lat, lng: data.lng };
-        if (_markerTecnicoCliente) _markerTecnicoCliente.setPosition(pos);
-        if (_mapaCliente) {
-          // Centrar entre técnico y cliente
-          const bounds = new google.maps.LatLngBounds();
-          bounds.extend(pos);
-          bounds.extend(centro);
-          _mapaCliente.fitBounds(bounds, { padding: 40 });
-        }
-        // Tiempo de llegada del cliente: la ruta de Google Maps con el tráfico de
-        // ahora, como la del técnico (como mucho una consulta por minuto)
-        if (Date.now() - ultimaConsulta < 60000) return;
-        ultimaConsulta = Date.now();
-        tiempoDeViaje(pos, centro).then(v => {
-          const etaEl = document.getElementById('cli-ec-eta');
-          // Con el aviso de "no hay nadie" en pantalla, ya llegó
-          if (etaEl && !getSolicitudActiva().ausenciaDesde) etaEl.textContent = v.km + ' · ~' + v.min + ' min';
-        }).catch(() => { ultimaConsulta = 0; });
-      });
-    }
+    _centroCliente = centro;
+    _ultimaRutaCliente = 0;
   });
+}
+
+// Posición del técnico en el mapa del cliente. La escucha se registra al crear el socket,
+// así sigue llegando después de una reconexión
+let _centroCliente = null;
+let _ultimaRutaCliente = 0;
+function moverTecnicoEnMapa(data) {
+  const activa = getSolicitudActiva();
+  // Con varios pedidos abiertos solo vale el técnico del que se está mirando
+  if (activa.tecnicoId && data.tecnicoId && data.tecnicoId !== activa.tecnicoId) return;
+  if (!_mapaCliente || !_markerTecnicoCliente || !_centroCliente) return;
+  const pos = { lat: data.lat, lng: data.lng };
+  _markerTecnicoCliente.setPosition(pos);
+  _markerTecnicoCliente.setVisible(true);
+  // Centrar entre técnico y cliente
+  const bounds = new google.maps.LatLngBounds();
+  bounds.extend(pos);
+  bounds.extend(_centroCliente);
+  _mapaCliente.fitBounds(bounds, { padding: 40 });
+  // Tiempo de llegada del cliente: la ruta de Google Maps con el tráfico de
+  // ahora, como la del técnico (como mucho una consulta por minuto)
+  if (Date.now() - _ultimaRutaCliente < 60000) return;
+  _ultimaRutaCliente = Date.now();
+  tiempoDeViaje(pos, _centroCliente).then(v => {
+    const etaEl = document.getElementById('cli-ec-eta');
+    // Con el aviso de "no hay nadie" en pantalla, ya llegó
+    if (etaEl && !getSolicitudActiva().ausenciaDesde) etaEl.textContent = v.km + ' · ~' + v.min + ' min';
+  }).catch(() => { _ultimaRutaCliente = 0; });
 }
 
 // ── Guardar GPS del cliente al crear solicitud ────────────────

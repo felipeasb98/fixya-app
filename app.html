@@ -8717,6 +8717,7 @@ async function cancelarTrabajo(idTrabajo) {
   showSuccess('Trabajo cancelado. El cliente fue notificado.');
   if (getSolicitudActiva().id === id) { detenerGPSTecnico(); localStorage.removeItem('fx_solicitud_activa'); }
   cargarMisTrabajos();
+  cargarStatsTecnico(); // lo devuelto sale de "recientes" y de las cifras
   go('tec-home');
 }
 

@@ -5582,7 +5582,10 @@ async function cargarSancion() {
   clearTimeout(_tSancion);
   const hasta = s.suspendidoHasta ? new Date(s.suspendidoHasta) : null;
   let titulo = '', texto = '';
-  if (hasta && hasta > Date.now()) {
+  if (s.inhabilitado) {
+    titulo = '⛔ Tu cuenta está inhabilitada';
+    texto = 'No puedes ponerte disponible ni tomar trabajos nuevos. Los que tienes asignados debes terminarlos y tus pagos no cambian. Para más información, escribe a soporte desde tu perfil.';
+  } else if (hasta && hasta > Date.now()) {
     titulo = '⛔ No puedes postular hasta el ' + hasta.toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
     texto = 'Los trabajos que ya tienes asignados debes cumplirlos.' + (s.enRevision ? ' Además, FixYa revisará tu cuenta.' : '');
     // Al terminar la suspensión el aviso se quita solo y vuelven los trabajos
@@ -6818,6 +6821,8 @@ function conectarSocket() {
       clearTimeout(tLista);
       tLista = setTimeout(cargarTrabajosDisponibles, 1000);
     });
+    // Soporte lo inhabilitó o lo habilitó: se actualiza lo que muestra su inicio
+    socket.on('notif:cuenta_cambio', () => { cargarDisp(); cargarSancion(); cargarTrabajosDisponibles(); });
 
     socket.on('connect_error', async (err) => {
       console.warn('[FixYa] Error socket tecnico:', err.message);
@@ -7964,7 +7969,8 @@ async function toggleDisp() {
   } catch (e) {
     dispOn = !dispOn; // no quedó guardado
     pintarDisp();
-    showError('No se pudo cambiar tu disponibilidad. Inténtalo de nuevo.');
+    // 409: el servidor dice por qué no puede (cuenta inhabilitada)
+    showError(e && e.status === 409 && e.message ? e.message : 'No se pudo cambiar tu disponibilidad. Inténtalo de nuevo.');
   }
   _dispGuardando = false;
 }

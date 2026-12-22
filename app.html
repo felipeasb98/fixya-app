@@ -1286,7 +1286,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
       <div style="font-size:12px;color:var(--muted);" id="cli-home-sol-tecnico">Buscando técnico...</div>
       <div style="margin-top:7px;padding:7px 9px;background:rgba(255,255,255,.04);border-radius:8px;font-size:12px;color:var(--muted);" id="cli-home-sol-status">⏳ Esperando técnico</div>
     </div>
-    <button onclick="cancelarSolicitudActiva()" style="width:100%;margin-top:6px;padding:9px;background:rgba(255,77,109,.08);border:.5px solid rgba(255,77,109,.25);border-radius:10px;color:var(--red);font-size:12px;font-weight:600;cursor:pointer;">✕ Cancelar solicitud</button>
+    <button id="cli-home-sol-cancelar" onclick="cancelarSolicitudActiva()" style="width:100%;margin-top:6px;padding:9px;background:rgba(255,77,109,.08);border:.5px solid rgba(255,77,109,.25);border-radius:10px;color:var(--red);font-size:12px;font-weight:600;cursor:pointer;">✕ Cancelar solicitud</button>
   </div>
 </div>
 <div class="nav-bottom">
@@ -5385,8 +5385,27 @@ function seguirSolicitudNueva(anterior, id, codigo) {
   return nueva;
 }
 
+// Un cambio de tarifa sin responder tiene plazo: ese pedido pasa a la tarjeta del inicio
+// aunque no sea el activo (con la app cerrada no llega el aviso). Solo estando en el inicio:
+// en otras pantallas se actúa sobre el pedido activo y no se puede cambiar
+async function activarAjustePendiente() {
+  const enInicio = () => !!document.querySelector('#s-cli-home.active');
+  if (!enInicio()) return;
+  try {
+    const data = await apiFetch('/solicitudes/mis-solicitudes?limit=10');
+    const p = (data?.solicitudes || []).find(s => s.estado === 'EN_TRABAJO' && s.modTarifaEstado === 'pendiente');
+    if (p && enInicio()) activarSolicitud(p.id);
+  } catch {}
+}
+
+// El cliente puede cancelar solo mientras el trabajo no ha comenzado
+function clientePuedeCancelar(estado) {
+  return ['PENDIENTE','CON_POSTULANTES','CONFIRMADO','EN_CAMINO'].includes(estado);
+}
+
 // ── Mostrar/ocultar card de solicitud activa en cli-home ──────
 async function actualizarCardSolActiva() {
+  await activarAjustePendiente();
   let sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
   const container = document.getElementById('cli-home-sol-activa');
   if (!container) return;
@@ -5458,6 +5477,7 @@ async function actualizarCardSolActiva() {
     if (el('cli-home-sol-tecnico')) el('cli-home-sol-tecnico').textContent = 'Buscando técnico...';
     if (el('cli-home-sol-status')) el('cli-home-sol-status').textContent = '⏳ Esperando que un técnico acepte';
   }
+  if (el('cli-home-sol-cancelar')) el('cli-home-sol-cancelar').style.display = !s.estado || clientePuedeCancelar(s.estado) ? '' : 'none';
   // Lo que el cliente tiene pendiente por el cambio de tarifa va por encima del estado
   if (el('cli-home-sol-status')) {
     if (s.tarifaPorResponder) el('cli-home-sol-status').textContent = '⚠️ Cambio de tarifa: toca para responder';
@@ -6347,7 +6367,8 @@ async function cargarHistorial() {
           '<div>' + estadoLabel(s.estado) + '</div></div>' +
           avisosDevolucion(s.pagos) +
           botonPagarAdicional(s) +
-          (esActivo ? '<div style="padding:0 13px 10px;"><button onclick="cancelarDesdeHistorial(\'' + s.id + '\')" style="width:100%;padding:7px;background:rgba(255,77,109,.07);border:.5px solid rgba(255,77,109,.2);border-radius:8px;color:var(--red);font-size:11px;font-weight:600;cursor:pointer;">✕ Cancelar esta solicitud</button></div>' : '') +
+          (s.estado === 'EN_TRABAJO' && s.modTarifaEstado === 'pendiente' ? '<div style="padding:0 13px 10px;font-size:11px;color:var(--accent2);">⚠️ Cambio de tarifa: toca para responder</div>' : '') +
+          (clientePuedeCancelar(s.estado) ? '<div style="padding:0 13px 10px;"><button onclick="cancelarDesdeHistorial(\'' + s.id + '\')" style="width:100%;padding:7px;background:rgba(255,77,109,.07);border:.5px solid rgba(255,77,109,.2);border-radius:8px;color:var(--red);font-size:11px;font-weight:600;cursor:pointer;">✕ Cancelar esta solicitud</button></div>' : '') +
           (dentroVentanaDisputa ? '<div style="padding:0 13px 10px;"><button onclick="irADisputarDesdeHistorial(\'' + s.id + '\')" style="width:100%;padding:7px;background:rgba(255,77,109,.07);border:.5px solid rgba(255,77,109,.2);border-radius:8px;color:var(--red);font-size:11px;font-weight:600;cursor:pointer;">⚠️ Reportar un problema</button></div>' : '') +
           '</div>';
       }).join('') + '</div>';
@@ -6412,6 +6433,8 @@ function verSolicitudHistorial(id, estado, materialesConfirmados) {
   } else if (conTecnico) {
     if (typeof actualizarPantallaEnCamino === 'function') actualizarPantallaEnCamino();
     go('cli-en-camino');
+  } else if (estado === 'EN_TRABAJO' && s?.modTarifaEstado === 'pendiente') {
+    verCambioTarifa(id);
   } else if (estado === 'EN_TRABAJO') {
     // Si ya confirmó los materiales no se le vuelve a pedir
     go(!REVISION_MATERIALES || materialesConfirmados ? 'cli-en-ejecucion' : 'cli-verificar-mat');

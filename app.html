@@ -1890,6 +1890,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     <span>Tarifa original: <span id="mod-tarifa-original">$46.875</span></span>
     <span id="mod-diff" style="color:var(--accent2);">+$8.125</span>
   </div>
+  <div class="mat-obra" style="font-size:12px;font-weight:600;color:var(--accent2);line-height:1.5;margin-bottom:12px;">🔩 Si necesitas un repuesto, este valor debe incluir su compra.</div>
 
   <div style="padding:9px 12px;background:rgba(255,77,109,.05);border:.5px solid rgba(255,77,109,.18);border-radius:10px;font-size:11px;color:var(--muted);line-height:1.6;margin-bottom:14px;">
     ⏱️ Cuando le llegue al cliente, tiene <strong style="color:var(--white);">10 minutos</strong> para responder. Si rechaza o no responde, puedes retirarte sin penalización.
@@ -6023,7 +6024,7 @@ async function cargarMisPagos() {
       const nombre = p.solicitud?.trabajo || 'Trabajo';
       const codigo = p.solicitud?.codigo || '';
       const fecha = new Date(p.createdAt).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' });
-      const tipo = p.tipo === 'adicional' ? ' · Adicional' : p.tipo === 'cargo_visita' ? ' · Cargo de visita' : '';
+      const tipo = p.tipo === 'adicional' ? ' · Adicional' : p.tipo === 'cargo_visita' ? ' · Cargo de visita' : p.tipo === 'saldo_reclamo' ? ' · Saldo del reclamo' : '';
       const pagado = p.estado === 'LIBERADO';
       // Un pago reembolsado o en disputa no es plata "pendiente" para el técnico
       const tag = pagado ? '<span class="tag tg" style="font-size:9px;">Pagado</span>'
@@ -8898,7 +8899,8 @@ async function enviarDisputa() {
 
   const res = await cambiarEstado('disputar', 'POST', {
     motivo,
-    fotos: _disputaFotoUrl ? [_disputaFotoUrl] : [],
+    // Solo una foto ya subida: la copia local es muy grande para mandarla aquí
+    fotos: /^https?:/.test(_disputaFotoUrl || '') ? [_disputaFotoUrl] : [],
   });
 
   if (btn) { btn.disabled = false; btn.textContent = 'Enviar reporte →'; }
@@ -8981,7 +8983,7 @@ async function enviarRespuestaDisputa() {
   try {
     res = await apiFetch('/solicitudes/' + _disputaTecId + '/disputar/responder', {
       method: 'POST',
-      body: JSON.stringify({ respuesta, fotos: _disputaTecFotoUrl ? [_disputaTecFotoUrl] : [] }),
+      body: JSON.stringify({ respuesta, fotos: /^https?:/.test(_disputaTecFotoUrl || '') ? [_disputaTecFotoUrl] : [] }),
     });
   } catch (err) { showError(err.message || 'Error al actualizar el estado'); }
 
@@ -9522,17 +9524,24 @@ async function abrirChatTrabajo() {
   const sol = JSON.parse(localStorage.getItem('fx_solicitud_activa') || '{}');
   if (_chatSolicitudId !== sol.id) _chatMensajes = []; // otro trabajo: no arrastrar mensajes
   _chatSolicitudId = sol.id;
+  // Historial guardado en el servidor (para no perder la conversación al reabrir o cambiar de teléfono)
+  let historial = null;
+  if (sol.id) {
+    try {
+      historial = await apiFetch('/solicitudes/' + sol.id + '/chat');
+    } catch (e) { console.warn('[FixYa] no se pudo cargar el historial del chat', e); }
+    if (_chatSolicitudId !== sol.id) return;
+  }
+  // El chat se abre cuando el técnico va en camino
+  if (historial && historial.habilitado === false && !(historial.mensajes || []).length) {
+    showError(historial.aviso);
+    return;
+  }
+  if (historial && historial.mensajes) _chatMensajes = historial.mensajes;
   const titulo = document.getElementById('chat-titulo');
   if (titulo) titulo.textContent = Session.rol() === 'tecnico' ? 'Chat con el cliente' : 'Chat con el técnico';
   renderizarMensajesChat();
   go('chat-trabajo');
-  // Historial guardado en el servidor (para no perder la conversación al reabrir o cambiar de teléfono)
-  if (_chatSolicitudId) {
-    try {
-      const r = await apiFetch('/solicitudes/' + _chatSolicitudId + '/chat');
-      if (r.mensajes && _chatSolicitudId === sol.id) { _chatMensajes = r.mensajes; renderizarMensajesChat(); }
-    } catch (e) { console.warn('[FixYa] no se pudo cargar el historial del chat', e); }
-  }
 }
 
 function renderizarMensajesChat() {
@@ -9573,6 +9582,7 @@ async function enviarMensajeChat() {
     if (errTimeout || !r || !r.ok) {
       const i = _chatMensajes.indexOf(msj); if (i >= 0) _chatMensajes.splice(i, 1);
       renderizarMensajesChat();
+      if (!input.value) input.value = texto; // para corregirlo sin volver a escribirlo
       showError((r && r.error) || 'No se pudo enviar el mensaje');
     }
   });

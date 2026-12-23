@@ -775,6 +775,7 @@ function renderDisputaCard(s) {
   const delTrabajo = (s.pagos || []).filter(p => (p.tipo === 'inicial' || p.tipo === 'adicional') && (abierta ? p.estado === 'EN_ESCROW' : p.estado !== 'PENDIENTE'));
   const total = delTrabajo.reduce((suma, p) => suma + p.monto, 0);
   const adicional = delTrabajo.find(p => p.tipo === 'adicional');
+  const comision = Math.round(delTrabajo.reduce((suma, p) => suma + (p.comisionMonto || 0), 0));
   const fotoImg = (url) => urlSegura(url) ? `<a href="${urlSegura(url)}" target="_blank" rel="noopener"><img src="${urlSegura(url)}" style="width:56px;height:56px;object-fit:cover;border-radius:6px;margin:4px 4px 0 0;"></a>` : '';
   const fotosCliente = (s.disputaFotos || []).map(fotoImg).join('');
   const fotosTecnico = (s.disputaFotosTecnico || []).map(fotoImg).join('');
@@ -800,13 +801,13 @@ function renderDisputaCard(s) {
         <div class="actions">
           <button class="btn-accent-sm" onclick="resolverDisputa('${s.id}','liberar')">Liberar al técnico</button>
           <button class="btn-danger" onclick="resolverDisputa('${s.id}','reembolso_total',${total})">Reembolso total</button>
-          <button class="btn-ghost" onclick="resolverDisputa('${s.id}','reembolso_parcial',${total})">Reembolso parcial</button>
+          <button class="btn-ghost" onclick="resolverDisputa('${s.id}','reembolso_parcial',${total},${comision})">Reembolso parcial</button>
         </div>` : ''}
     </div>
   `;
 }
 
-async function resolverDisputa(id, resolucion, montoMaximo) {
+async function resolverDisputa(id, resolucion, montoMaximo, comision = 0) {
   let montoReembolso = null;
   if (resolucion === 'reembolso_parcial') {
     const input = await preguntarPanel({
@@ -820,10 +821,12 @@ async function resolverDisputa(id, resolucion, montoMaximo) {
       return;
     }
   }
+  // En el parcial el técnico se queda con el saldo, después de la comisión de FixYa
+  const saldoTecnico = Math.max(0, Math.round(montoMaximo - (montoReembolso || 0)) - comision);
   const mensajes = {
     liberar: '¿Liberar el pago al técnico? Esto rechaza el reclamo del cliente.',
     reembolso_total: `¿Reembolsar el 100% (${fmtMonto(montoMaximo)}) al cliente? El técnico no recibirá este pago.`,
-    reembolso_parcial: `¿Reembolsar ${fmtMonto(montoReembolso)} al cliente? El técnico no recibirá este pago.`,
+    reembolso_parcial: `¿Reembolsar ${fmtMonto(montoReembolso)} al cliente? ${saldoTecnico > 0 ? `El técnico recibirá ${fmtMonto(saldoTecnico)} (el total, menos la devolución y la comisión de FixYa).` : 'El técnico no recibirá nada: lo que queda no supera la comisión de FixYa.'}`,
   };
   if ((await preguntarPanel({ titulo: 'Resolver reclamo', texto: mensajes[resolucion], boton: 'Sí, resolver' })) === null) return;
   try {
@@ -1527,7 +1530,7 @@ async function verCuentaTecnico(id) {
 // ── Por transferir ───────────────────────────────
 // "Liberado" no mueve plata: aquí se ve a quién hay que transferirle y se deja
 // registrado lo ya transferido (solo administradores).
-const TIPO_PAGO = { inicial: 'Trabajo', adicional: 'Adicional', cargo_visita: 'Cargo de visita' };
+const TIPO_PAGO = { inicial: 'Trabajo', adicional: 'Adicional', cargo_visita: 'Cargo de visita', saldo_reclamo: 'Saldo de reclamo' };
 let transfSub = 'pendientes';
 let _porTransferir = {}; // tecnicoId → pagos pendientes que están en pantalla
 function switchTransfSub(sub) {

@@ -7224,7 +7224,10 @@ function conectarSocket() {
   script.onerror = function() {
     console.warn('[FixYa] Fallback CDN socket.io');
     const fb = document.createElement('script');
-    fb.src = 'https://cdn.socket.io/4.7.4/socket.io.min.js';
+    fb.src = 'https://cdn.socket.io/4.8.4/socket.io.min.js';
+    // Huella oficial: si el archivo del CDN cambiara, el navegador no lo ejecuta
+    fb.integrity = 'sha384-fBrXvbDtHoeKWJ/hcA6M+YGueiDW+h45I7V6F2kD1S8bOkrF9rZYPLVkCR6BLR/1';
+    fb.crossOrigin = 'anonymous';
     fb.onload = function() { if (typeof conectarSocket === 'function') conectarSocket(); };
     document.head.appendChild(fb);
   };

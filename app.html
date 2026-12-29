@@ -958,7 +958,7 @@ body:not(.con-revision-mat) .mat-grid{grid-template-columns:1fr !important;}
     <button class="btn btn-ghost btn-sm mat-rev" onclick="go('tec-faltante')" style="flex:1;">⚠️ Falta algo</button>
     <button class="btn btn-g" onclick="go('tec-cierre')" style="flex:2;">Terminé el trabajo →</button>
   </div>
-  <button class="btn btn-ghost" style="margin-top:8px;color:var(--accent2);border-color:rgba(244,164,41,.3);" onclick="go('tec-mod-tarifa')">⚠️ El trabajo no se ajusta a lo solicitado</button>
+  <button class="btn btn-ghost" style="margin-top:8px;color:var(--accent2);border-color:rgba(244,164,41,.3);" onclick="abrirAjusteTarifa()">⚠️ El trabajo no se ajusta a lo solicitado</button>
 </div>
 </div>
 
@@ -9296,6 +9296,14 @@ function pintarTecCierre() {
 
 // Con el adicional pagado la obra vale más: lo que recibe el técnico se calcula
 // sobre el valor nuevo
+async function abrirAjusteTarifa() {
+  // Tras un ajuste aceptado el servidor no admite otro: avisar antes de que llene el formulario
+  let ajuste = null;
+  try { ajuste = (await apiFetch('/solicitudes/' + getSolicitudActiva().id))?.solicitud?.modTarifaEstado; } catch {}
+  if (ajuste === 'aceptada') return showError('Ya hay un ajuste aceptado para este trabajo');
+  go('tec-mod-tarifa');
+}
+
 async function actualizarValorTec() {
   const id = getSolicitudActiva().id;
   if (!id) return;

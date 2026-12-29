@@ -7717,6 +7717,7 @@ function iniciarGPSTecnico() {
       polylineOptions: { strokeColor: '#00E5A0', strokeWeight: 4, strokeOpacity: 0.8 },
     });
     GPS.directionsService = new google.maps.DirectionsService();
+    GPS._ultimaRuta = 0; // mapa nuevo: la ruta se dibuja de una vez
 
     iniciarWatchGPS();
   });
@@ -7801,7 +7802,8 @@ function actualizarPosicionTecnico(lat, lng) {
   // Dibujar ruta al destino con DirectionsService (cada 30s para no agotar cuota)
   if (GPS.directionsService && GPS.directionsRenderer && GPS.clienteLat && GPS.clienteLng) {
     const ahora = Date.now();
-    if (!GPS._ultimaRuta || ahora - GPS._ultimaRuta > 30000) {
+    // Con el mapa oculto (chat abierto) no se redibuja: Google ajustaría el zoom a un mapa sin tamaño
+    if (GPS.map.getDiv().offsetHeight && (!GPS._ultimaRuta || ahora - GPS._ultimaRuta > 30000)) {
       GPS._ultimaRuta = ahora;
       GPS.directionsService.route({
         origin: pos,
@@ -7810,6 +7812,8 @@ function actualizarPosicionTecnico(lat, lng) {
         drivingOptions: { departureTime: new Date() }, // con tráfico, como al postular
       }, (result, status) => {
         if (status === 'OK') {
+          // Si el mapa se ocultó mientras llegaba la respuesta, se pide de nuevo al volver
+          if (!GPS.map.getDiv().offsetHeight) { GPS._ultimaRuta = 0; return; }
           GPS.directionsRenderer.setDirections(result);
           // Actualizar ETA desde Directions
           const leg = result.routes[0]?.legs[0];
@@ -7958,7 +7962,8 @@ function moverTecnicoEnMapa(data) {
   const bounds = new google.maps.LatLngBounds();
   bounds.extend(pos);
   bounds.extend(_centroCliente);
-  _mapaCliente.fitBounds(bounds, { padding: 40 });
+  // Con el mapa oculto (chat abierto) no se ajusta el zoom: quedaría mostrando medio país
+  if (_mapaCliente.getDiv().offsetHeight) _mapaCliente.fitBounds(bounds, { padding: 40 });
   // Tiempo de llegada del cliente: la ruta de Google Maps con el tráfico de
   // ahora, como la del técnico (como mucho una consulta por minuto)
   if (Date.now() - _ultimaRutaCliente < 60000) return;

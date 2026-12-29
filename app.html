@@ -6577,9 +6577,9 @@ function mostrarSugerenciasLista(predictions) {
   if (!cont) return;
   cont.innerHTML = predictions.map((p, i) =>
     '<div style="padding:10px 13px;font-size:13px;cursor:pointer;border-bottom:.5px solid var(--border);" ' +
-    'onclick="seleccionarSugerencia(\'' + p.place_id + '\',\'' + p.description.replace(/'/g, "\\'") + '\')">' +
-    '<div style="font-weight:600;">' + p.structured_formatting.main_text + '</div>' +
-    '<div style="font-size:11px;color:var(--muted);">' + (p.structured_formatting.secondary_text || '') + '</div></div>'
+    'onclick="seleccionarSugerencia(\'' + _escHtml(p.place_id) + '\',\'' + _escHtml(p.description.replace(/\\/g, '\\\\').replace(/'/g, "\\'")) + '\')">' +
+    '<div style="font-weight:600;">' + _escHtml(p.structured_formatting.main_text) + '</div>' +
+    '<div style="font-size:11px;color:var(--muted);">' + _escHtml(p.structured_formatting.secondary_text || '') + '</div></div>'
   ).join('');
   cont.style.display = '';
 }
